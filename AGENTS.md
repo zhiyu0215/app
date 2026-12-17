@@ -58,6 +58,8 @@ git add . && git commit -m "说明" && git push
   - `VehicleMaintenance.kt`：对应它的 `yk2.b(...)`/`bl2`。剩余里程 = `nextMaintenanceKm − 总里程`；剩余天数 = `nextMaintenanceAt` 距今自然日；提前判定默认 500 km / 15 天（`xk2` 默认值），未到期时按「距到期比例」取更近口径
   - 数据来源：车辆接口（`car-manage/list`）下发的 `nextMaintenanceKm` / `nextMaintenanceAt` → 其次用户填写的本车保养计划（prefs `maintenance.plan.*.<vin>`，`yyyy-MM-dd` 或毫秒都可解析）；都没有就显示「未设置」，不编数字
   - `VehicleAlerts.kt`：对应它的 `uw4.f(...)`。胎压阈值 2.0 bar 且**快照需在 5 分钟内**才下结论；尾门/车窗/天窗未关、该保养了、未锁车（`doorLock=1` 且发动机熄火）、发动机未熄火
+  - 提醒逐项开关见 `AlertSettings`（prefs `vehicle-alerts`），`alertSettingsDialog()` 对应它的防盗通知设置；`list()` 必须传 settings，否则默认全开
+  - 保养卡点击统一进 `maintenanceDetailDialog()`（履历 + 修改计划 / 提醒设置 / 记录上次保养里程）；不要再写成「status==null 才进设置」，那会导致设过计划后改不了计划
   - 参考 App 的「车况体检（评分）」是它自家云端能力（原版也仅风云A9L 新通道支持），未移植
 
 ## 本地无法构建
