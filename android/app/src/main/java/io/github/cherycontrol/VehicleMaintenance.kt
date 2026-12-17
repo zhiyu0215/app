@@ -151,13 +151,13 @@ object VehicleMaintenance {
      * 移植自 yk2.b：返回 null 表示两项数据都没有，无法判断。
      */
     fun status(plan: MaintenancePlan,odometer: Int?,settings: MaintenanceSettings,now: Long=System.currentTimeMillis()): MaintenanceStatus? {
-        if(!settings.enabled) return null
         val remainingKm=if(plan.nextKm!=null && odometer!=null) plan.nextKm-odometer else null
         val remainingDays=plan.nextAtMs?.let {daysBetween(now,it)}
         if(remainingKm==null && remainingDays==null) return null
 
-        val dueKm=settings.kmEnabled && remainingKm!=null && remainingKm<=settings.aheadKm
-        val dueDays=settings.daysEnabled && remainingDays!=null && remainingDays<=settings.aheadDays
+        // 提醒开关关闭时仍然展示计划本身，只是不判定「该保养了」
+        val dueKm=settings.enabled && settings.kmEnabled && remainingKm!=null && remainingKm<=settings.aheadKm
+        val dueDays=settings.enabled && settings.daysEnabled && remainingDays!=null && remainingDays<=settings.aheadDays
 
         // 未到期时比较「距到期比例」，比例更小者更接近到期
         var closeByKm=true
