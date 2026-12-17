@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -64,9 +66,48 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "versionCode=$VCODE" >> $GITHUB_OUTPUT
+          echo "previous=$LATEST" >> $GITHUB_OUTPUT
           echo "Next version: $VERSION (code $VCODE)"
         env:
           GH_TOKEN: ${{ github.token }}
+
+      # 生成更新说明：本次更新重点（提交标题）+ 详细变更清单
+      - name: Compose release notes
+        run: |
+          PREV="${{ steps.version.outputs.previous }}"
+          if [ -z "$PREV" ] || [ "$PREV" = "null" ]; then
+            RANGE=""
+          else
+            RANGE="$PREV..HEAD"
+          fi
+          {
+            echo "## 奇瑞车控 v${{ steps.version.outputs.version }}"
+            echo ""
+            echo "### 本次更新重点"
+            if [ -n "$RANGE" ]; then
+              git log $RANGE --no-merges --pretty=format:'- %s' | head -40
+            else
+              git log --no-merges --pretty=format:'- %s' | head -40
+            fi
+            echo ""
+            echo ""
+            echo "### 涉及改动"
+            if [ -n "$RANGE" ]; then
+              FILES=$(git diff --name-only $RANGE | sed 's|^|  |')
+            else
+              FILES=$(git ls-files android | head -60 | sed 's|^|  |')
+            fi
+            echo '```'
+            echo "$FILES" | head -60
+            echo '```'
+            echo ""
+            echo "### 安装说明"
+            echo "- 下载下方 \`app-release.apk\` 直接安装"
+            echo "- 签名：CN=chery-link（覆盖安装需与上一版本签名一致）"
+            echo "- 版本号：${{ steps.version.outputs.version }}（构建 ${{ steps.version.outputs.versionCode }}）"
+          } > $RUNNER_TEMP/release-notes.md
+          echo "--- 预览 ---"
+          head -30 $RUNNER_TEMP/release-notes.md
 
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
@@ -90,6 +131,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: chery-link v${{ steps.version.outputs.version }}
+          name: 奇瑞车控 v${{ steps.version.outputs.version }}
+          body_path: ${{ runner.temp }}/release-notes.md
           files: ${{ steps.apk.outputs.apk }}
-          generate_release_notes: true
