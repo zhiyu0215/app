@@ -71,10 +71,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
-      # 构建签名 APK，版本号由 workflow 计算注入
+      # 构建签名 APK（仅 app 模块；watch 模块共享代码独立编译失败，非 APK 产物所需）
       - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleRelease -PcheryVersionName=${{ steps.version.outputs.version }} -PcheryVersionCode=${{ steps.version.outputs.versionCode }}
+        run: ./gradlew :app:assembleRelease -PcheryVersionName=${{ steps.version.outputs.version }} -PcheryVersionCode=${{ steps.version.outputs.versionCode }}
 
       - name: Locate APK
         id: apk
