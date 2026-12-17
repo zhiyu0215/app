@@ -1081,6 +1081,9 @@ class MainActivity: Activity() {
             ui.space(dock,10)
             dock.addView(ui.listRow("保养提醒",maint.title+" · "+maint.detail,R.drawable.ic_clock,!busy) {maintenanceDetailDialog(car)})
         }
+        // ── 最近行程：按 VIN 懒加载一次，失败静默不打扰
+        loadLastTrip(car)
+        recentTripRow(car)?.let { ui.space(dock,10);dock.addView(it) }
         root.addView(dock)
         ui.space(root,12);ui.label(root,vehicleStamp(),11f,ui.secondary).apply {gravity=Gravity.CENTER}
         ui.space(root,4);ui.label(root,if(bleReady) "蓝牙数字钥匙已连接 · 带「蓝牙」角标的按钮将离线直控。" else "车况为云端快照，控制结果以回执及实车为准。",11f,if(bleReady) 0xFF0A84FF.toInt() else ui.secondary).apply {gravity=Gravity.CENTER}
@@ -1892,6 +1895,47 @@ class MainActivity: Activity() {
     }
     private fun number(key: String): String {val raw=snapshot.optString(key);val n=raw.toDoubleOrNull();return if(n!=null && n.isFinite() && n>=0 && n<9e15) raw else "—"}
     private fun windowState()=VehicleWindows.summary(snapshot) ?: "状态未知"
+    /** 最近行程缓存：按 VIN 懒加载一次，失败静默（不打扰车控）。 */
+    private var lastTrip: JSONObject?=null
+    private var lastTripVin: String?=null
+    private var lastTripLoading: String?=null
+    private fun loadLastTrip(car: JSONObject) {
+        if(preview) return
+        val vin=car.optString("vin").takeIf {it.isNotBlank()} ?: return
+        if(car.optString("platform") !in setOf("0","1")) {lastTrip=null;lastTripVin=vin;return}
+        if(lastTripVin==vin || lastTripLoading==vin) return
+        lastTripLoading=vin
+        Executors.newSingleThreadExecutor().execute {
+            val data=runCatching {service.readData("driveLast",vin,JSONObject())}.getOrNull()
+            runOnUiThread {
+                lastTrip=data as? JSONObject;lastTripVin=vin;lastTripLoading=null
+                if(lastTrip!=null && loggedIn && studioTab!="profile") render()
+            }
+        }
+    }
+    /** 首页「最近行程」行：无数据时不渲染，避免占位。 */
+    private fun recentTripRow(car: JSONObject): android.view.View? {
+        val trip=lastTrip ?: return null
+        if(lastTripVin!=car.optString("vin")) return null
+        val distance=trip.optString("distance").ifBlank {trip.optString("mileage")}
+        val minutes=trip.optString("consumeTime").ifBlank {trip.optString("duration")}
+        val end=trip.optString("endTime").ifBlank {trip.optString("startTime")}
+        val parts=ArrayList<String>()
+        if(distance.isNotBlank()) parts+=distance+" 公里"
+        if(minutes.isNotBlank()) parts+=minutes+" 分钟"
+        if(end.isNotBlank()) {
+            val ms=end.toLongOrNull()?.let {if(it<10_000_000_000L) it*1000 else it}
+                ?: VehicleDataAge.date(end)
+            parts+=if(ms!=null) java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA).format(java.util.Date(ms))
+            else end.take(16)
+        }
+        if(parts.isEmpty()) return null
+        return ui.listRow("最近行程",parts.joinToString(" · "),R.drawable.ic_location,!busy) {openTrips(car)}
+    }
+    private fun openTrips(car: JSONObject) {
+        startActivity(Intent(this,TripActivity::class.java).putExtra("vin",car.optString("vin"))
+            .putExtra("provider",provider).putExtra("preview",preview))
+    }
     private fun carName(car: JSONObject): String {
         // 车型识别以官方接口下发的车系 / 车型字段为准，不同车主显示各自真实车型。
         return VehicleModel.displayName(this,provider,car.optString("vin"),car)
