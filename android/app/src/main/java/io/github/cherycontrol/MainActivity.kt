@@ -97,6 +97,7 @@ class MainActivity: Activity() {
         state?.getString("homeDraftScope")?.let {key->state.getString("homeDraft")?.let {homeRestore=key to it}}
         DiagnosticLog.initialize(applicationContext)
         runCatching {WidgetRefreshSchedule.ensure(this)}
+        runCatching {VehicleAlertSchedule.ensure(this)}
         restoredVIN=state?.getString("selectedVIN")
         deviceVerification=provider=="zhiyun" && state?.getBoolean("deviceVerification",false)==true
         phone=state?.getString("phone") ?: "";smsMode=state?.getBoolean("smsMode",true) ?: true
@@ -268,6 +269,8 @@ class MainActivity: Activity() {
         if(selected?.optString("vin")==vin) {
             snapshot=fresh
             saveOfflineCache()
+            // 车况一到手就判定提醒并推送（同一条提醒有 1 小时冷却，不会刷屏）
+            if(!preview) runCatching {VehicleAlertPoll.post(applicationContext,fresh,selected,vin)}
         }
         return fresh
     }
@@ -1369,6 +1372,24 @@ class MainActivity: Activity() {
         listOf(tyreBox,closureBox,sunroofBox,lockBox,engineBox,maintainBox).forEach {host.addView(it)}
         ui.space(host,8)
         ui.label(host,"胎压仅在车况数据 5 分钟内判定，避免用旧数据误报。",11f,ui.secondary)
+        ui.space(host,6)
+        val channelState=when {
+            !VehicleAlertNotifier.canNotify(this) -> "通知权限未开启，提醒只在本页显示。"
+            else -> "后台每 15 分钟检查一次，异常会推到通知栏（同一问题 1 小时内不重复）。"
+        }
+        ui.label(host,channelState,11f,ui.secondary)
+        ui.space(host,4)
+        ui.label(host,"今天已检查："+(VehicleAlertSchedule.lastCheck(this).takeIf {it>0}?.let {
+            java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA).format(java.util.Date(it))
+        } ?: "尚未检查"),11f,ui.secondary)
+        ui.space(host,8)
+        val testButton=ui.action("发送测试通知",true) {
+            if(VehicleAlertNotifier.needsPermission(this)) requestNotificationPermission()
+            else if(!VehicleAlertNotifier.canNotify(this)) Toast.makeText(this,"请在系统设置中允许「互联」发送通知",Toast.LENGTH_LONG).show()
+            else {VehicleAlertNotifier.test(this);Toast.makeText(this,"已发送，请查看通知栏",Toast.LENGTH_SHORT).show()}
+        }
+        host.addView(testButton)
+        ui.space(host,8)
         val d=android.app.AlertDialog.Builder(this).setTitle("防盗与车况提醒").setView(host)
             .setPositiveButton("保存",null).setNegativeButton("取消",null).create()
         d.setOnShowListener {d.getButton(-1).setOnClickListener {
@@ -1376,9 +1397,17 @@ class MainActivity: Activity() {
                 enabled=enabledBox.isChecked,tyre=tyreBox.isChecked,closure=closureBox.isChecked,
                 sunroof=sunroofBox.isChecked,lock=lockBox.isChecked,engine=engineBox.isChecked,
                 maintenance=maintainBox.isChecked))
+            VehicleAlertSchedule.refresh(this)
+            if(enabledBox.isChecked && VehicleAlertNotifier.needsPermission(this)) requestNotificationPermission()
             d.dismiss();render()
         }}
         d.show()
+    }
+
+    /** Android 13+ 需要运行时授权，否则通知被系统丢弃。 */
+    private fun requestNotificationPermission() {
+        if(android.os.Build.VERSION.SDK_INT<33) return
+        runCatching {requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),11094)}
     }
     /** 底部「保养履历」行副标题。 */
     private fun maintenanceSummary(car: JSONObject): String {
