@@ -61,6 +61,12 @@ git add . && git commit -m "说明" && git push
   - 提醒逐项开关见 `AlertSettings`（prefs `vehicle-alerts`），`alertSettingsDialog()` 对应它的防盗通知设置；`list()` 必须传 settings，否则默认全开
   - 保养卡点击统一进 `maintenanceDetailDialog()`（履历 + 修改计划 / 提醒设置 / 记录上次保养里程）；不要再写成「status==null 才进设置」，那会导致设过计划后改不了计划
   - 参考 App 的「车况体检（评分）」是它自家云端能力（原版也仅风云A9L 新通道支持），未移植
+- 系统通知推送（提醒的「提醒到通知栏」部分）：
+  - `VehicleAlertNotifier.kt`：渠道 `vehicle-alerts`（IMPORTANCE_HIGH，API 26 必须建渠道否则通知被静默丢弃）。每条提醒一个通知，id 由标题 hash 算得（同一问题更新同一条）；同一标题 1 小时内不重复推送；问题消失后 `clear()` 清通知并删冷却记录，下次出现立刻再推
+  - `VehicleAlertJob.kt`：`VehicleAlertSchedule` 用 JobScheduler（id 4103）每 15 分钟（系统最小周期）轮询，与小组件刷新同一机制，**没有常驻前台服务**；`VehicleAlertPoll.run()` 恢复会话 → `GarageCache` 取选中车 → `service.state(vin)` → 判定推送
+  - 触发点：`MainActivity.acceptSnapshot()`（所有快照的唯一入口）在非 preview 下调用 `VehicleAlertPoll.post(...)`；`onCreate` 与设置页保存后调用 `VehicleAlertSchedule.ensure/refresh`
+  - Android 13+ 需运行时申请 `POST_NOTIFICATIONS`（requestCode `11094`）；`VehicleAlertNotifier.needsPermission()/canNotify()` 判定，设置页有「发送测试通知」用于验证通道
+  - 清单需登记 `.VehicleAlertJob`（`BIND_JOB_SERVICE`）与 `.VehicleAlertRestoreReceiver`（BOOT_COMPLETED / MY_PACKAGE_REPLACED，因为用了 `setPersisted(true)`）
 
 ## 本地无法构建
 - 沙箱内 AAPT2 无法运行（glibc 二进制，Alpine 缺解释器），因此**本机跑不了 `./gradlew`**；编译与产物验证只能靠推送 dev 触发 GitHub Actions
