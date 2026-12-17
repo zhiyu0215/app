@@ -1,0 +1,72 @@
+# 项目说明
+
+## GitHub 仓库设置
+- 仓库：`zhiyu0215/chery-link`（公开，**原生 fork** 自 `q10283245/zhilian-car-control`）
+- 本地位于 `/workspace/chery-link`
+- git remote：`origin` = fork 仓库，`upstream` = 原始仓库
+- **开发分支：`dev`**（当前默认工作分支，所有代码修改提交在 dev 进行）
+- `main` 分支保持与上游同步，仅用于发布
+
+## Android 签名与 APK 构建
+- 签名文件：`/workspace/chery-link.keystore`（别名 `chery-link`，密码 `chery0215`，RSA 2048）
+- GitHub Actions Secrets（已配置）：
+  - `CHERY_KEYSTORE_BASE64`：keystore 的 Base64
+  - `CHERY_KEYSTORE_PASSWORD`：`chery0215`
+  - `CHERY_KEYSTORE_ALIAS`：`chery-link`
+- Workflow：`.github/workflows/build-apk.yml`（dev 分支推送 / 手动触发）
+  - 构建：`./gradlew :app:assembleRelease`（**只构建 app 模块**；watch 模块共享代码独立编译失败，跳过即可）
+  - 签名：构建脚本从 `CHERY_SIGNING_PROPERTIES` 指向的 signing.properties 读取（workflow 自动生成）
+  - 版本覆盖：`-PcheryVersionName=0.1 -PcheryVersionCode=1`（build.gradle.kts 已支持 gradle property 覆盖）
+  - 版本自增：从最新 release 标签读取，起始 `0.1`，每次 `+0.1`（v0.1 → v0.2 → ...）
+  - 地图配置：release 构建强制需要 `CHERY_AMAP_WEB_KEY` + `CHERY_AMAP_WEB_SERVICE_HOST`（workflow 用占位符兜底，需替换为真实高德 key）
+  - 产物：签名 APK 发布到 GitHub Releases（已验证 v0.1 含 app-release.apk，签名 CN=chery-link）
+
+## 同步上游代码
+```bash
+cd /workspace/chery-link
+git checkout main && git fetch upstream && git merge upstream/main && git push
+git checkout dev && git merge main && git push
+```
+
+## 日常开发流程
+```bash
+cd /workspace/chery-link   # 已在 dev 分支
+git add . && git commit -m "说明" && git push
+```
+
+## 应用内更新机制（定制后）
+- `AppUpdateProtocol` 直接读本仓库 GitHub Releases：`https://api.github.com/repos/zhiyu0215/chery-link/releases/latest`
+- 资产名必须是 `app-release.apk`；`browser_download_url` 需为 `github.com/zhiyu0215/chery-link/releases/download/...`
+- 证书固定 `RELEASE_CERT=a194cf4ba442dc8ae0e7fd92efc5299539644857e4ba7d59dec01e61fb34c6ee`（换签名文件必须同步改这里）
+- **版本号对应关系必须保持**：tag `v0.N` ↔ versionName `0.N` ↔ versionCode `N`（更新校验按此推导，错了会报「版本不匹配」）
+- GitHub 未认证请求限流 60 次/小时，触发限流时界面提示「更新服务返回异常状态」
+- 仓库无 release 时返回 404，按「已是最新」处理，不报错
+
+## 定制行为约定
+- 车型识别：`VehicleModel.resolve()` 按官方字段优先级解析（seriesName → modelName → vehicleName → carName → typeDesc…），**不写死任何车型**；用户别名 `VehicleAliases` 优先于官方名称
+- 车况刷新：**无定时刷新**。仅「首次进入」与「后台离开超过 10 分钟回来」时调用 `silentRefresh()`（静默：不显示加载横幅、不置 busy、不打断车控），另有手动下拉刷新与右上角刷新按钮
+- 刷新成功的「车况已刷新」提示已移除，不要加回；`noticeView` 只承载错误 / 加载 / 待确认
+- 车况更新时间文案：`vehicleStamp()` → `yyyy年MM月dd日HH点mm分ss秒`
+- 登录协议标签：`protocolLabel()` 显示 NTSP / DTSP / STSP / QQ 协议 / 智云 0300（取代原先写死的「老车控」）
+- 「蓝牙钥匙实测库」入口已全部移除（登录页、「我的」页、数字钥匙页），`VehicleReportsActivity` 与 `ic_key_reports` 已删除
+- 车辆页 `studioVehicle()` 为定制布局：浅灰底 + 白色圆角卡片，卡片不再使用 `clipToOutline`（离屏裁剪是滑动掉帧主因，勿加回）
+- 车辆页顶部三块卡片克隆自参考 App `com.inkedus.hajirui` 的「车辆」页：
+  - `VehicleTabStyle.kt`：配色 `VStyle`（蓝 #3E61E3 / 背景 #F3F4F7 / 文字 #101114 / 绿 #12B76A / 橙 #D85A0F）、`VehicleBatteryRing` 电量环、`VehiclePhotoStore`（照片按 VIN 存 `filesDir/vehicle-photos`，最长边压到 1080，上限 2MB）
+  - `VehicleTabCards.kt`：`hero()` 车辆照片卡（112×76 照片 + 更换车辆照片 + 车名/车型/能源类型/在线胶囊）、`energy()` 续航卡（纯电=续航+电量环，其余=纯电续航/燃油/平均油耗/总里程）、`quickGrid()` 2×2 快捷入口
+  - 更换车辆照片走系统图片选择器，requestCode = `11093`（11091/11092 已用于首页布局导入导出）
+- 保养 / 车况提醒的逻辑**移植自同一个参考 App**，不是自创：
+  - `VehicleMaintenance.kt`：对应它的 `yk2.b(...)`/`bl2`。剩余里程 = `nextMaintenanceKm − 总里程`；剩余天数 = `nextMaintenanceAt` 距今自然日；提前判定默认 500 km / 15 天（`xk2` 默认值），未到期时按「距到期比例」取更近口径
+  - 数据来源：车辆接口（`car-manage/list`）下发的 `nextMaintenanceKm` / `nextMaintenanceAt` → 其次用户填写的本车保养计划（prefs `maintenance.plan.*.<vin>`，`yyyy-MM-dd` 或毫秒都可解析）；都没有就显示「未设置」，不编数字
+  - `VehicleAlerts.kt`：对应它的 `uw4.f(...)`。胎压阈值 2.0 bar 且**快照需在 5 分钟内**才下结论；尾门/车窗/天窗未关、该保养了、未锁车（`doorLock=1` 且发动机熄火）、发动机未熄火
+  - 参考 App 的「车况体检（评分）」是它自家云端能力（原版也仅风云A9L 新通道支持），未移植
+
+## 本地无法构建
+- 沙箱内 AAPT2 无法运行（glibc 二进制，Alpine 缺解释器），因此**本机跑不了 `./gradlew`**；编译与产物验证只能靠推送 dev 触发 GitHub Actions
+
+## 发布流水线注意
+- `gh release list --limit 1` 的排序不可靠，曾导致版本号回退、新包覆盖旧 release。现已改为「拉全部 tag → semver 排序取最大 → +0.1」，并对 `action-gh-release` 设置 `target_commitish: ${{ github.sha }}`，勿改回
+- v0.1–v0.3 的 tag 都指向 `main` 的 e359e10（非实际构建提交）；v0.4 已手工纠正到 0b46492
+
+## 注意
+- 公开 fork 无法转私有（GitHub 限制）
+- GitHub token 已配置在 `~/.git-credentials`（oauth2 方式）
