@@ -202,4 +202,75 @@ object VehicleTabCards {
         card.contentDescription="${entry.title}，${entry.subtitle}"
         return card
     }
+
+    /** 保养卡：副标题文案与判定来自 VehicleMaintenance（移植自参考 App 的算法）。 */
+    fun maintenance(ui: UiKit,status: MaintenanceStatus?,onSet: ()->Unit,onRemind: ()->Unit): LinearLayout {
+        val card=ui.column().apply {
+            background=ui.shape(VStyle.card(ui),18,ui.border)
+            setPadding(ui.dp(16),ui.dp(14),ui.dp(16),ui.dp(14))
+            if(ui.light) elevation=ui.dp(1).toFloat()
+        }
+        val head=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+        val due=status?.due==true
+        val tint=if(due) VStyle.orange(ui) else VStyle.blue(ui)
+        val soft=if(due) VStyle.orangeSoft(ui) else VStyle.blueSoft(ui)
+        val box=FrameLayout(ui.context).apply {background=ui.shape(soft,11)}
+        box.addView(ui.icon(R.drawable.ic_info,18,tint),FrameLayout.LayoutParams(ui.dp(18),ui.dp(18),Gravity.CENTER))
+        head.addView(box,LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)))
+        ui.gap(head,12)
+        val texts=ui.column()
+        ui.label(texts,status?.title ?: "保养计划",14f,VStyle.text(ui),true)
+        ui.space(texts,4)
+        ui.label(texts,status?.detail ?: "尚未设置本车保养里程与日期",11f,if(due) VStyle.orange(ui) else VStyle.sub(ui))
+        ui.weighted(head,texts)
+        val action=ui.text(if(status==null) "设置" else "提醒设置",12f,tint,true)
+        head.addView(action)
+        card.addView(head)
+        ui.interactive(card,true) {if(status==null) onSet() else onRemind()}
+        card.contentDescription="保养，${status?.detail ?: "未设置"}"
+        return card
+    }
+
+    /** 车况提醒列表：规则来自 VehicleAlerts（移植自参考 App 的车况判定）。 */
+    fun alerts(ui: UiKit,alerts: List<VehicleAlert>,onOpen: ()->Unit): LinearLayout {
+        val card=ui.column().apply {
+            background=ui.shape(VStyle.card(ui),18,ui.border)
+            setPadding(ui.dp(16),ui.dp(14),ui.dp(16),ui.dp(14))
+            if(ui.light) elevation=ui.dp(1).toFloat()
+        }
+        val head=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+        ui.label(head,"车况提醒",14f,VStyle.text(ui),true)
+        ui.weighted(head,View(ui.context))
+        ui.label(head,if(alerts.isEmpty()) "一切正常" else "${alerts.size} 项",11f,if(alerts.isEmpty()) VStyle.green(ui) else VStyle.orange(ui),true)
+        card.addView(head)
+
+        if(alerts.isEmpty()) {
+            ui.space(card,10)
+            val row=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+            val dot=View(ui.context).apply {background=ui.shape(VStyle.green(ui),99)}
+            row.addView(dot,LinearLayout.LayoutParams(ui.dp(6),ui.dp(6)))
+            ui.gap(row,8)
+            ui.label(row,"门窗已关 · 胎压正常 · 车已上锁",11f,VStyle.sub(ui))
+            card.addView(row)
+        } else {
+            alerts.take(6).forEach {alert->
+                ui.space(card,12)
+                val row=ui.row().apply {gravity=Gravity.TOP}
+                val tint=if(alert.level==VehicleAlert.Level.WARN) VStyle.orange(ui) else VStyle.sub(ui)
+                val box=FrameLayout(ui.context).apply {background=ui.shape(if(alert.level==VehicleAlert.Level.WARN) VStyle.orangeSoft(ui) else VStyle.sunken(ui),9)}
+                box.addView(ui.icon(alert.icon,14,tint),FrameLayout.LayoutParams(ui.dp(14),ui.dp(14),Gravity.CENTER))
+                row.addView(box,LinearLayout.LayoutParams(ui.dp(26),ui.dp(26)))
+                ui.gap(row,10)
+                val texts=ui.column()
+                ui.label(texts,alert.title,13f,VStyle.text(ui),true)
+                ui.space(texts,3)
+                ui.label(texts,alert.detail,11f,VStyle.sub(ui))
+                ui.weighted(row,texts)
+                card.addView(row)
+            }
+        }
+        ui.interactive(card,true,onOpen)
+        card.contentDescription="车况提醒，"+(if(alerts.isEmpty()) "一切正常" else alerts.joinToString("，") {it.title})
+        return card
+    }
 }

@@ -1109,6 +1109,16 @@ class MainActivity: Activity() {
         root.addView(VehicleTabCards.energy(ui,electric,"续航",rangeValue,batteryPct,energyStats))
         ui.space(root,10)
 
+        // ── 保养卡 + 车况提醒：判定逻辑移植自参考 App（VehicleMaintenance / VehicleAlerts）
+        val tyres=vehicleTyreReadings(protocol)
+        val maintenance=maintenanceStatus(car)
+        root.addView(VehicleTabCards.maintenance(ui,maintenance,
+            onSet={maintenancePlanDialog(car)},
+            onRemind={maintenanceRemindDialog()}))
+        ui.space(root,10)
+        val alerts=VehicleAlerts.list(snapshot,tyres,maintenance,freshForAlerts())
+        root.addView(VehicleTabCards.alerts(ui,alerts) {vehicleData()})
+        ui.space(root,10)
 
         // ── 四宫格快捷入口（2×2 独立小卡）
         val quickEntries=mutableListOf(
@@ -1120,7 +1130,6 @@ class MainActivity: Activity() {
         root.addView(VehicleTabCards.quickGrid(ui,quickEntries));ui.space(root,10)
 
         // ── 四轮胎压（可折叠）
-        val tyres=vehicleTyreReadings(protocol)
         val tyreCard=ui.panel(0)
         val tyreReported=tyres.count {it.hasData}
         vSectionHeader(tyreCard,R.drawable.ic_car,title="四轮胎压",
@@ -1276,6 +1285,68 @@ class MainActivity: Activity() {
         // ── 页脚
         ui.label(root,vehicleStamp()+" · "+protocolLabel(protocol),11f,ui.orange).apply {gravity=Gravity.CENTER}
         ui.space(root,6)
+    }
+    // ── 保养与车况提醒（逻辑移植自参考 App，数据取接口字段 / 用户设置）
+    private fun maintenanceStatus(car: JSONObject): MaintenanceStatus? {
+        val vin=car.optString("vin").ifBlank {selected?.optString("vin").orEmpty()}
+        val plan=VehicleMaintenance.plan(this,vin,car)
+        val odometer=VehiclePresentation.number(snapshot.opt("odometer")).toDoubleOrNull()?.toInt()
+        return VehicleMaintenance.status(plan,odometer,VehicleMaintenance.settings(this))
+    }
+    /** 快照是否在 5 分钟内；超出则不对胎压等瞬时值下结论。 */
+    private fun freshForAlerts(): Boolean {
+        val collected=VehicleDataAge.date(snapshot.optString("time")) ?: return false
+        val age=System.currentTimeMillis()-collected
+        return age in 0..VehicleAlerts.FRESH_MILLIS
+    }
+    private fun fill(host: LinearLayout,hint: String,value: String,keyboard: Int=InputType.TYPE_CLASS_NUMBER): EditText {
+        val field=EditText(this).apply {
+            this.hint=hint
+            setText(value)
+            inputType=keyboard
+            textSize=15f
+            setSingleLine(true)
+        }
+        host.addView(field)
+        return field
+    }
+    /** 本车保养计划：接口没下发时由用户填写真实里程 / 日期。 */
+    private fun maintenancePlanDialog(car: JSONObject) {
+        val vin=car.optString("vin").ifBlank {selected?.optString("vin").orEmpty()}
+        val plan=VehicleMaintenance.plan(this,vin,car)
+        val host=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(ui.dp(20),ui.dp(8),ui.dp(20),0)}
+        val km=fill(host,"下次保养里程（km）",plan.nextKm?.toString().orEmpty())
+        val date=fill(host,"下次保养日期（yyyy-MM-dd）",plan.nextAtMs?.let {java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.CHINA).format(java.util.Date(it))}.orEmpty(),InputType.TYPE_CLASS_DATETIME)
+        val d=android.app.AlertDialog.Builder(this).setTitle("本车保养计划").setView(host)
+            .setPositiveButton("保存",null).setNegativeButton("取消",null).create()
+        d.setOnShowListener {d.getButton(-1).setOnClickListener {
+            val kmValue=km.text.toString().trim().toIntOrNull()?.takeIf {it>0}
+            val textDate=date.text.toString().trim()
+            val at=if(textDate.isEmpty()) null else VehicleMaintenance.millis(textDate)
+            if(textDate.isNotEmpty() && at==null) {date.error="请输入 yyyy-MM-dd";return@setOnClickListener}
+            if(kmValue==null && at==null) {km.error="里程与日期至少填一项";return@setOnClickListener}
+            VehicleMaintenance.saveManualPlan(this,vin,MaintenancePlan(kmValue,at))
+            d.dismiss();render()
+        }}
+        d.show()
+    }
+    /** 提醒设置：提前公里 / 天数（默认 500 km / 15 天）。 */
+    private fun maintenanceRemindDialog() {
+        val settings=VehicleMaintenance.settings(this)
+        val host=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(ui.dp(20),ui.dp(8),ui.dp(20),0)}
+        val km=fill(host,"提前里程（km，默认 500）",settings.aheadKm.toString())
+        val days=fill(host,"提前天数（默认 15）",settings.aheadDays.toString())
+        val enabled=CheckBox(this).apply {text="启用保养提醒";isChecked=settings.enabled}
+        host.addView(enabled)
+        val d=android.app.AlertDialog.Builder(this).setTitle("保养提醒设置").setView(host)
+            .setPositiveButton("保存",null).setNegativeButton("取消",null).create()
+        d.setOnShowListener {d.getButton(-1).setOnClickListener {
+            val kmValue=km.text.toString().trim().toIntOrNull()?.takeIf {it in 100..5000} ?: settings.aheadKm
+            val dayValue=days.text.toString().trim().toIntOrNull()?.takeIf {it in 1..60} ?: settings.aheadDays
+            VehicleMaintenance.saveSettings(this,settings.copy(aheadKm=kmValue,aheadDays=dayValue,enabled=enabled.isChecked))
+            d.dismiss();render()
+        }}
+        d.show()
     }
     private fun vehicleTyreReadings(protocol: String)=runCatching {TyreReading.from(snapshot,protocol)}.getOrDefault(TyreReading.from(JSONObject(),protocol))
     private fun unsupportedFeatures(permissions: VehiclePermissionProfile): List<String> {
