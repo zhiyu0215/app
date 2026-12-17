@@ -85,8 +85,9 @@ class UiKit(val context: Context) {
         }
     }
     fun panel(padding: Int=16,color: Int=card,radius: Int=20)=column().apply {
-        background=shape(color,radius,border);setPadding(dp(padding),dp(padding),dp(padding),dp(padding));clipToOutline=true
-        if(light) elevation=dp(3).toFloat()
+        background=shape(color,radius,border);setPadding(dp(padding),dp(padding),dp(padding),dp(padding))
+        // 不启用 clipToOutline：卡片内容本来就在圆角内，裁剪会为每张卡片创建离屏图层，是滑动掉帧的主因。
+        if(light) elevation=dp(2).toFloat()
     }
     fun space(parent: LinearLayout,height: Int) {parent.addView(View(context),LinearLayout.LayoutParams(1,dp(height)))}
     fun gap(parent: LinearLayout,width: Int) {parent.addView(View(context),LinearLayout.LayoutParams(dp(width),1))}

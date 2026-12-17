@@ -47,7 +47,7 @@ class TripActivity: Activity() {
      if(owner!=null) check(owner==account) {"账号已变化，请重新打开"};owner=account
      val car=service.vehicles().singleOrNull {it.optString("vin")==vin} ?: error("车辆不属于当前账号")
      check(car.optString("platform") in setOf("0","1")) {"当前平台暂不支持行程查询"}
-     name=VehicleAliases.name(this,provider,vin,car.optString("vehicleName","当前车辆"))
+      name=VehicleAliases.name(this,provider,vin,VehicleModel.DISPLAY_NAME)
      val s=service.readData("driveLast",vin,JSONObject()) as? JSONObject ?: JSONObject()
      check(!isFinishing && !isDestroyed && generation==epoch) {"页面已关闭"}
      val d=service.readData("driveDetail",vin,JSONObject()) as? JSONObject ?: JSONObject()

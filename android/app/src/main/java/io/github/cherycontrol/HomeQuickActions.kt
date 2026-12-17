@@ -15,7 +15,7 @@ class HomeQuickActions(private val c: Context) {
  fun setEnabled(value: Boolean) {check(prefs.edit().putBoolean("enabled",value).commit());publish()}
  val showsVehicleName get()=prefs.getBoolean("showsVehicleName",true)
  fun setShowsVehicleName(value: Boolean) {check(prefs.edit().putBoolean("showsVehicleName",value).commit());publish()}
- fun subtitle(e: HomeQuickAction)=listOfNotNull(if(showsVehicleName) VehicleAliases.name(c,e.provider,e.vin,e.vehicleName) else null,e.vin.takeLast(4),VehicleProviders.title(e.provider)).joinToString(" · ")
+ fun subtitle(e: HomeQuickAction)=listOfNotNull(if(showsVehicleName) VehicleAliases.name(c,e.provider,e.vin,VehicleModel.DISPLAY_NAME) else null,e.vin.takeLast(4),VehicleProviders.title(e.provider)).joinToString(" · ")
  val configured get()=store.read("home.actions")!=null
  fun load(): List<HomeQuickAction> = runCatching {HomeQuickAction.decode(store.read("home.actions") ?: "[]")}.getOrDefault(emptyList())
  fun resolve(id: String)=if(enabled) load().singleOrNull {it.id==id} else null
