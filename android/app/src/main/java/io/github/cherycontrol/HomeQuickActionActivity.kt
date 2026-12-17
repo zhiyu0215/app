@@ -27,8 +27,7 @@ class HomeQuickActionActivity: Activity() {
   val gen=++generation
   VehicleExecution.executor.execute {
    val result=runCatching {
-    check(getSharedPreferences("preferences",MODE_PRIVATE).getBoolean("freeNoticeAcknowledged.v1",false)) {"请先打开 App 阅读首次使用提示，完成后重新点击；不会自动补发。"}
-    val entry=HomeQuickActions(this).resolve(id) ?: error("此快捷操作已关闭、删除或失效。")
+     val entry=HomeQuickActions(this).resolve(id) ?: error("此快捷操作已关闭、删除或失效。")
     val service=VehicleProviders.service(this,entry.provider)
     HomeQuickActionExecution.checkBinding(entry,service)
     stsp=service.vehicles().single {it.optString("vin")==entry.vin}.optString("platform")=="2"

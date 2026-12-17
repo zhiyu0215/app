@@ -154,7 +154,6 @@ class MainActivity: Activity() {
                     failure?.let {notice=VehicleService.message(it);noticeKind="error"}
                     render(false)
                 }
-                showFreeNotice()
             }
         })
     }
@@ -367,7 +366,6 @@ class MainActivity: Activity() {
     }
     private fun maybeShowControlGuide() {
         if(homeCanvas?.editing==true || isFinishing || isDestroyed || !foreground || guideOpening || !ready || !loggedIn || !supported() || busy || VehicleExecution.isBusy || overlay?.isShowing==true || pending()!=null) return
-        if(!preview && !preferences.getBoolean("freeNoticeAcknowledged.v1",false)) return
         if(getSharedPreferences("control_guide",MODE_PRIVATE).getBoolean("seen.v1",false)) return
         guideOpening=true
         startActivity(Intent(this,ControlGuideActivity::class.java).putExtra("stsp",stsp()))
@@ -1987,13 +1985,5 @@ class MainActivity: Activity() {
                 val next=current.stageBadges.toMutableList(); next[index]=updatedBadge
                 onSave(current.copy(stageBadges=next))
             }.show()
-    }
-    private fun showFreeNotice() {
-        if(preferences.getBoolean("freeNoticeAcknowledged.v1",false)) return
-        overlay=showSheet("本 App 完全免费",dismissible=false) {body,dialog ->
-            dialog.setCancelable(false);ui.label(body,"如果你付费购买了本 App，请联系商家退款。\n\n如需协助，请联系作者。",16f,ui.secondary);ui.space(body,24)
-            body.addView(ui.action("联系作者（抖音）") {AuthorSupport.open(this)});ui.space(body,10)
-            body.addView(ui.action("我知道了",true) {preferences.edit().putBoolean("freeNoticeAcknowledged.v1",true).apply();dialog.dismiss()})
-        }
     }
 }
