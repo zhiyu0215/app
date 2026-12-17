@@ -1069,6 +1069,12 @@ class MainActivity: Activity() {
             items.forEachIndexed {i,item->if(i>0) ui.gap(line,10);ui.weighted(line,item)}
             dock.addView(line)
         }
+        // ── 蓝牙钥匙入口：状态来自真实连接，未开通/未连接时提示进入钥匙页
+        ui.space(dock,14)
+        val keyState=BleKeyStatus.of(this,car.optString("vin"))
+        dock.addView(ui.listRow("蓝牙钥匙",keyState.title+" · "+keyState.detail,R.drawable.ic_key_nearby,!busy) {
+            BleKeyStatus.open(this,car,carName(car))
+        })
         root.addView(dock)
         ui.space(root,12);ui.label(root,vehicleStamp(),11f,ui.secondary).apply {gravity=Gravity.CENTER}
         ui.space(root,4);ui.label(root,if(bleReady) "蓝牙数字钥匙已连接 · 带「蓝牙」角标的按钮将离线直控。" else "车况为云端快照，控制结果以回执及实车为准。",11f,if(bleReady) 0xFF0A84FF.toInt() else ui.secondary).apply {gravity=Gravity.CENTER}
@@ -1265,7 +1271,7 @@ class MainActivity: Activity() {
 
         // ── 底部功能入口
         val moreCard=ui.panel(0)
-        vRow(moreCard,R.drawable.ic_key_nearby,title="蓝牙钥匙",subtitle=BleKeyStatus.subtitle(this,selected?.optString("vin"))) {BleKeyStatus.open(this,selected,selected?.let {carName(it)} ?: "")}
+        vRow(moreCard,R.drawable.ic_key_nearby,title="蓝牙钥匙",subtitle=if(provider!="chery") "仅奇瑞汽车账号支持" else BleKeyStatus.of(this,selected?.optString("vin")).run {title+" · "+detail}) {BleKeyStatus.open(this,selected,selected?.let {carName(it)} ?: "")}
         ui.line(moreCard,52)
         vRow(moreCard,R.drawable.ic_lock,title="防盗提醒",subtitle=alertSummary()) {alertSettingsDialog()}
         ui.line(moreCard,52)
@@ -2233,7 +2239,10 @@ class MainActivity: Activity() {
             ui.space(body,18)
             ui.label(body,"钥匙与权限",12f,ui.secondary,true);ui.space(body,8)
             val keyCard=ui.panel(0,ui.card,16)
-            keyCard.addView(ui.listRow("蓝牙钥匙",BleKeyStatus.subtitle(this,selected?.optString("vin")),R.drawable.ic_key_nearby,!busy) {
+            val keyProviderOk=provider=="chery"
+            keyCard.addView(ui.listRow("蓝牙钥匙",
+                if(!keyProviderOk) "仅奇瑞汽车账号支持蓝牙数字钥匙" else BleKeyStatus.of(this,selected?.optString("vin")).run {title+" · "+detail},
+                R.drawable.ic_key_nearby,keyProviderOk && !busy) {
                 dialog?.dismiss()
                 val car=selected
                 if(car==null) {notice="请先绑定车辆后再开通蓝牙钥匙";render()} else BleKeyStatus.open(this,car,carName(car))
