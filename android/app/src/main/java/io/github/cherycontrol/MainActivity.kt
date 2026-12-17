@@ -1075,6 +1075,12 @@ class MainActivity: Activity() {
         dock.addView(ui.listRow("蓝牙钥匙",keyState.title+" · "+keyState.detail,R.drawable.ic_key_nearby,!busy) {
             BleKeyStatus.open(this,car,carName(car))
         })
+        // ── 保养提醒：与车辆页共用同一份判定逻辑，避免两处口径不一致
+        val maint=maintenanceStatus(car)
+        if(maint!=null) {
+            ui.space(dock,10)
+            dock.addView(ui.listRow("保养提醒",maint.title+" · "+maint.detail,R.drawable.ic_clock,!busy) {maintenanceDetailDialog(car)})
+        }
         root.addView(dock)
         ui.space(root,12);ui.label(root,vehicleStamp(),11f,ui.secondary).apply {gravity=Gravity.CENTER}
         ui.space(root,4);ui.label(root,if(bleReady) "蓝牙数字钥匙已连接 · 带「蓝牙」角标的按钮将离线直控。" else "车况为云端快照，控制结果以回执及实车为准。",11f,if(bleReady) 0xFF0A84FF.toInt() else ui.secondary).apply {gravity=Gravity.CENTER}
