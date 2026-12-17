@@ -1,0 +1,78 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 从 secret 解码签名文件（Base64 -> keystore）
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.CHERY_KEYSTORE_BASE64 }}" | base64 -d > $RUNNER_TEMP/chery-link.keystore
+
+      # 版本自增：读最新 release 标签，起始 0.1，每次 +0.1
+      - name: Compute version
+        id: version
+        run: |
+          LATEST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
+            VERSION="0.1"
+          else
+            MAJOR=$(echo "$LATEST" | sed 's/^v//' | cut -d. -f1)
+            MINOR=$(echo "$LATEST" | sed 's/^v//' | cut -d. -f2)
+            VERSION="${MAJOR}.$((MINOR + 1))"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Next version: $VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x android/gradlew || true
+
+      # 构建签名 APK（需 Android 工程位于 android/ 目录，signingConfig 读取下列环境变量）
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+        env:
+          STORE_FILE: ${{ runner.temp }}/chery-link.keystore
+          STORE_PASSWORD: ${{ secrets.CHERY_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CHERY_KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CHERY_KEYSTORE_PASSWORD }}
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK=$(find android/app/build/outputs/apk/release -name '*.apk' ! -name '*unsigned*' ! -name '*unaligned*' | head -1)
+          if [ -z "$APK" ]; then
+            APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          fi
+          echo "apk=$APK" >> $GITHUB_OUTPUT
+          echo "APK: $APK"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: chery-link v${{ steps.version.outputs.version }}
+          files: ${{ steps.apk.outputs.apk }}
+          generate_release_notes: true
