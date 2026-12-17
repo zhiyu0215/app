@@ -51,7 +51,7 @@ class HomeQuickActionsSettingsActivity: Activity() {
   val available=cars.filter {it.optString("platform") in listOf("0","1","zhiyun","qq")};if(available.isEmpty()) return
   val body=ui.column().apply {setPadding(ui.dp(20),ui.dp(12),ui.dp(20),ui.dp(12))}
   fun field(label: String)=EditText(this).also {it.hint=label;it.setSingleLine();body.addView(it)}
-   val vehicle=Spinner(this);body.addView(vehicle);vehicle.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,available.map {VehicleModel.DISPLAY_NAME+" · "+it.optString("vin").takeLast(4)})
+   val vehicle=Spinner(this);body.addView(vehicle);vehicle.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,available.map {(VehicleModel.resolve(it) ?: VehicleModel.FALLBACK)+" · "+it.optString("vin").takeLast(4)})
   val operation=Spinner(this);body.addView(operation)
   val title=field("显示名称，留空使用操作名");title.filters=arrayOf(android.text.InputFilter.LengthFilter(30));title.setText(existing?.title ?: "")
   val temp=field("空调温度 16–30℃");temp.inputType=android.text.InputType.TYPE_CLASS_NUMBER;temp.setText((existing?.temperature ?: if(provider=="qq") 25 else 24).toString())

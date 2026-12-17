@@ -70,12 +70,10 @@ class MainActivity: Activity() {
     private var refreshQueued=false
     private var refreshing=false
     private var lastRefreshAt=0L
-    /** 车况自动刷新间隔：5 分钟。切回前台时也在超过该间隔后才自动刷新，避免每次返回都触发。 */
-    private val autoRefreshInterval=5*60*1000L
-    private val autoRefreshTick=object: Runnable {override fun run() {
-        if(foreground && ready && loggedIn && !refreshing && !busy) requestRefresh()
-        handler.postDelayed(this,autoRefreshInterval)
-    }}
+    /** 从后台回到前台时，距上次车况刷新超过该间隔（10 分钟）才静默刷新一次；不再定时刷新。 */
+    private val resumeRefreshInterval=10*60*1000L
+    /** 静默刷新进行中的标记：不弹加载横幅、不置忙、不打断正在进行的车控操作。 */
+    private var silentRefreshing=false
     private var guideOpening=false
     // 车辆页折叠状态：胎压、车况详情、权限明细、车辆安全
     private var vehicleTyreOpen=false
@@ -176,12 +174,13 @@ class MainActivity: Activity() {
         homeKey.resume()
         val stamp=AppTheme.hex(this)+getSharedPreferences("appearance",MODE_PRIVATE).all.toString()
         if(appearanceStamp!=stamp) {appearanceStamp=stamp;if(::scroll.isInitialized) render()}
-        if(ready && loggedIn && !initialSync && overlay?.isShowing!=true
-            && android.os.SystemClock.elapsedRealtime()-lastRefreshAt>=autoRefreshInterval) requestRefresh()
-        handler.removeCallbacks(autoRefreshTick);handler.postDelayed(autoRefreshTick,autoRefreshInterval)
+        // 只在「首次进入」和「后台离开超过 10 分钟」时静默刷新车况，普通切后台再回来不再触发。
+        val sinceLast=android.os.SystemClock.elapsedRealtime()-lastRefreshAt
+        if(ready && loggedIn && !initialSync && overlay?.isShowing!=true && !preview
+            && (lastRefreshAt==0L || sinceLast>=resumeRefreshInterval)) silentRefresh()
         maybeShowControlGuide()
     }
-    override fun onPause() {handler.removeCallbacks(autoRefreshTick);homeKey.pause();foreground=false;interactionGeneration++;super.onPause()}
+    override fun onPause() {homeKey.pause();foreground=false;interactionGeneration++;super.onPause()}
     private fun pending(): CommandTicket?=if(ready && !preview && ::service.isInitialized) service.pending else null
     private fun supported()=selected?.optString("platform") in listOf("0","1","2","zhiyun","qq")
     private fun canControl()=homeCanvas?.editing!=true && ready && !busy && !needsVehicleList && supported() && pending()==null
@@ -333,14 +332,42 @@ class MainActivity: Activity() {
     }
     private fun refresh(manual: Boolean=true) {
         if(!supported() || busy) return
-        if(preview) {snapshot=previewState();if(manual) {notice="演示车况已刷新";noticeKind="success"};render();return}
+        if(preview) {snapshot=previewState();render();return}
+        if(!manual) {silentRefresh();return}
         refreshing=true
         task("正在刷新车况…",{
             try {
-                if(needsVehicleList) {notice="";loadCars()}
-                else {refreshSelected();if(manual) {notice="车况已刷新";noticeKind="success"}}
+                if(needsVehicleList) {notice="";loadCars()} else refreshSelected()
             }
             finally {lastRefreshAt=android.os.SystemClock.elapsedRealtime();refreshing=false;refreshQueued=false}
+        })
+    }
+    /**
+     * 静默刷新：不显示加载横幅、不置忙、不打断正在进行的操作，数据回来后直接重绘。
+     * 只用于「首次进入」与「后台离开超过 10 分钟回来」两种场景。
+     */
+    private fun silentRefresh() {
+        if(!ready || !loggedIn || preview || busy || refreshing || silentRefreshing || needsVehicleList) return
+        if(!supported() || !::service.isInitialized) return
+        silentRefreshing=true
+        var failure: Exception?=null
+        VehicleExecution.execute({
+            failure=runCatching {refreshSelected()}.exceptionOrNull()
+            if(failure is SessionExpiredException) runCatching {garageCache.clear(provider)}
+            runCatching {VehicleWidgetProvider.renderAll(this)}
+        },{
+            runOnUiThread {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                silentRefreshing=false
+                lastRefreshAt=android.os.SystemClock.elapsedRealtime()
+                val error=failure
+                if(error==null) {
+                    if(noticeKind=="error") notice=""
+                    if(::scroll.isInitialized) render()
+                } else {
+                    notice=VehicleService.message(error);noticeKind="error";render()
+                }
+            }
         })
     }
     private fun render(preserveScroll: Boolean=true) {
@@ -1040,7 +1067,8 @@ class MainActivity: Activity() {
             dock.addView(line)
         }
         root.addView(dock)
-        ui.space(root,12);ui.label(root,if(bleReady) "蓝牙数字钥匙已连接 · 带「蓝牙」角标的按钮将离线直控。" else "车况为云端快照，控制结果以回执及实车为准。",11f,if(bleReady) 0xFF0A84FF.toInt() else ui.secondary).apply {gravity=Gravity.CENTER}
+        ui.space(root,12);ui.label(root,vehicleStamp(),11f,ui.secondary).apply {gravity=Gravity.CENTER}
+        ui.space(root,4);ui.label(root,if(bleReady) "蓝牙数字钥匙已连接 · 带「蓝牙」角标的按钮将离线直控。" else "车况为云端快照，控制结果以回执及实车为准。",11f,if(bleReady) 0xFF0A84FF.toInt() else ui.secondary).apply {gravity=Gravity.CENTER}
     }
     private fun studioVehicle() {
         noticeView(root);pending()?.let {pendingCard(it)}
@@ -1075,7 +1103,7 @@ class MainActivity: Activity() {
         ui.label(infoCol,carName(car),20f,ui.white,true);ui.space(infoCol,6)
         ui.label(infoCol,plate.ifBlank {"车牌未上报"},13f,ui.secondary);ui.space(infoCol,9)
         val tags=ui.row()
-        tags.addView(vPill("老车控",ui.tileSurface,ui.secondary));ui.gap(tags,8)
+        tags.addView(vPill(protocolLabel(protocol),ui.tileSurface,ui.secondary));ui.gap(tags,8)
         tags.addView(vPill(if(online) "● 在线" else "● 离线",
             if(online) (if(ui.light) 0xFFE7F8EF.toInt() else 0xFF14321F.toInt()) else ui.tileSurface,
             if(online) ui.ready else ui.secondary))
@@ -1282,8 +1310,7 @@ class MainActivity: Activity() {
         root.addView(moreCard);ui.space(root,14)
 
         // ── 页脚
-        val updated=snapshot.optString("time").trim()
-        ui.label(root,"车况更新于 "+(updated.ifBlank {"尚未上报"})+" · 老车控",11f,ui.orange).apply {gravity=Gravity.CENTER}
+        ui.label(root,vehicleStamp()+" · "+protocolLabel(protocol),11f,ui.orange).apply {gravity=Gravity.CENTER}
         ui.space(root,6)
     }
     private fun vehicleTyreReadings(protocol: String)=runCatching {TyreReading.from(snapshot,protocol)}.getOrDefault(TyreReading.from(JSONObject(),protocol))
@@ -1303,6 +1330,19 @@ class MainActivity: Activity() {
     }
     private fun vDotView(color: Int): View {val v=View(this);v.background=ui.shape(color,99);v.layoutParams=LinearLayout.LayoutParams(ui.dp(6),ui.dp(6));return v}
     private fun vPill(value: String,bg: Int,fg: Int): TextView {val t=ui.text(value,11f,fg,true);t.setPadding(ui.dp(9),ui.dp(4),ui.dp(9),ui.dp(4));t.background=ui.shape(bg,99);return t}
+    /** 当前登录实际走的协议，用于替代原先写死的「老车控」标签。 */
+    private fun protocolLabel(protocol: String): String {
+        val base=when(protocol) {"dtsp"->"DTSP";"stsp"->"STSP";"qq"->"QQ 协议";"zhiyun0300"->"智云 0300";else->"NTSP"}
+        return if(provider=="jetour") "$base · 捷途" else base
+    }
+    /** 车况上报时间，格式：xx年xx月xx日xx点xx分xx秒。 */
+    private fun vehicleStamp(): String {
+        val raw=snapshot.optString("time").trim()
+        if(raw.isBlank()) return "车况尚未上报"
+        val millis=VehicleDataAge.date(raw) ?: return "车况更新于 $raw"
+        val format=java.text.SimpleDateFormat("yyyy年MM月dd日HH点mm分ss秒",java.util.Locale.CHINA).apply {timeZone=java.util.TimeZone.getTimeZone("Asia/Shanghai")}
+        return "车况更新于 "+format.format(java.util.Date(millis))
+    }
     private fun vIconBox(icon: Int,tint: Int=0xFF3B7BFF.toInt()): FrameLayout {
         val box=FrameLayout(this);box.background=ui.shape(if(ui.light) 0xFFE8F0FF.toInt() else 0xFF1B2740.toInt(),99)
         box.layoutParams=LinearLayout.LayoutParams(ui.dp(34),ui.dp(34))
@@ -1423,7 +1463,7 @@ class MainActivity: Activity() {
         val car=selected ?: return "未选择车辆"
         fun unit(v: String,u: String)=if(v=="—") "未上报" else "$v $u"
         return when(key) {
-            "model"->VehicleModel.DISPLAY_NAME;"alias"->carName(car);"vin"->car.optString("vin").takeLast(4)
+            "model"->VehicleModel.resolve(car) ?: "未上报";"alias"->carName(car);"vin"->car.optString("vin").takeLast(4)
             "fuel"->unit(VehiclePresentation.number(snapshot.opt("oilSurplus"),true),"%");"range"->unit(if(VehiclePresentation.electric(car)) VehiclePresentation.range(snapshot) else number("mileageSurplus"),"km")
             "odometer"->unit(number("odometer"),"km");"battery"->unit(VehiclePresentation.battery(snapshot),"%");"electricRange"->unit(VehiclePresentation.range(snapshot),"km");"average"->unit(VehiclePresentation.averageFuel(snapshot),"L/100km")
             "lock"->StatefulControl.state("LOCK",snapshot);"air"->StatefulControl.state("AIR",snapshot);"engine"->StatefulControl.state("ENGINE",snapshot);"time"->snapshot.optString("time").ifBlank {"未上报"}
@@ -1674,8 +1714,8 @@ class MainActivity: Activity() {
     private fun number(key: String): String {val raw=snapshot.optString(key);val n=raw.toDoubleOrNull();return if(n!=null && n.isFinite() && n>=0 && n<9e15) raw else "—"}
     private fun windowState()=VehicleWindows.summary(snapshot) ?: "状态未知"
     private fun carName(car: JSONObject): String {
-        // 车型识别固定为艾瑞泽8，不按接口下发的实际车辆信息推断；用户自定义别名优先。
-        return VehicleAliases.name(this,provider,car.optString("vin"),VehicleModel.DISPLAY_NAME)
+        // 车型识别以官方接口下发的车系 / 车型字段为准，不同车主显示各自真实车型。
+        return VehicleModel.displayName(this,provider,car.optString("vin"),car)
     }
     private fun chooseProvider() {
         if(busy || VehicleExecution.isBusy) return

@@ -147,26 +147,6 @@ class BluetoothKeyActivity: Activity(), BleKeyForegroundService.StateObserver {
         }
     }
 
-    private fun reportsButton(): View {
-        val button = ui.row().apply {
-            minimumHeight = ui.dp(48)
-            contentDescription = "蓝牙钥匙实测库，查车型和年款，分享实测结果"
-            tooltipText = "查车型和年款，分享实测结果"
-        }
-        val pill = ui.row().apply {
-            background = ui.shape(if (ui.light) 0xFF096A63.toInt() else 0xFF85E5CD.toInt(), 18)
-            setPadding(ui.dp(11), ui.dp(7), ui.dp(11), ui.dp(7))
-            minimumHeight = ui.dp(34)
-        }
-        val ink = if (ui.light) Color.WHITE else 0xFF093B38.toInt()
-        pill.addView(ui.icon(R.drawable.ic_key_reports, 17, ink))
-        ui.gap(pill, 4)
-        ui.label(pill, "实测库", 13f, ink, true)
-        button.addView(pill)
-        ui.interactive(button) { VehicleReportsActivity.open(this) }
-        return button
-    }
-
     private fun buildUi() {
         val body = ui.column().apply { setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(24)) }
         val scroll = ScrollView(this).apply {
@@ -187,8 +167,6 @@ class BluetoothKeyActivity: Activity(), BleKeyForegroundService.StateObserver {
         ui.space(titleCol, 2)
         ui.label(titleCol, "实验功能 · 不提供适配", 10.5f, ui.secondary)
         ui.weighted(head, titleCol)
-        ui.gap(head, 6)
-        head.addView(reportsButton())
         body.addView(head)
 
         // Live Pairing Code Banner (visible when pairingCode != null)

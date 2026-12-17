@@ -15,14 +15,14 @@ class HomeQuickActions(private val c: Context) {
  fun setEnabled(value: Boolean) {check(prefs.edit().putBoolean("enabled",value).commit());publish()}
  val showsVehicleName get()=prefs.getBoolean("showsVehicleName",true)
  fun setShowsVehicleName(value: Boolean) {check(prefs.edit().putBoolean("showsVehicleName",value).commit());publish()}
- fun subtitle(e: HomeQuickAction)=listOfNotNull(if(showsVehicleName) VehicleAliases.name(c,e.provider,e.vin,VehicleModel.DISPLAY_NAME) else null,e.vin.takeLast(4),VehicleProviders.title(e.provider)).joinToString(" · ")
+ fun subtitle(e: HomeQuickAction)=listOfNotNull(if(showsVehicleName) VehicleModel.displayName(c,e.provider,e.vin,e.vehicleName) else null,e.vin.takeLast(4),VehicleProviders.title(e.provider)).joinToString(" · ")
  val configured get()=store.read("home.actions")!=null
  fun load(): List<HomeQuickAction> = runCatching {HomeQuickAction.decode(store.read("home.actions") ?: "[]")}.getOrDefault(emptyList())
  fun resolve(id: String)=if(enabled) load().singleOrNull {it.id==id} else null
  fun save(items: List<HomeQuickAction>) {require(items.size<=4 && items.map {it.id}.distinct().size==items.size);items.forEach {it.validate()};store.write("home.actions",JSONArray(items.map {it.json()}).toString());publish()}
  fun recommended(cars: List<JSONObject>,provider: String,account: String): List<HomeQuickAction> {
   val car=cars.firstOrNull {it.optString("platform") in listOf("0","1","zhiyun","qq")} ?: return emptyList()
-  return listOf(Action.LOCK,Action.AIR_ON,Action.FIND,Action.CLOSE).filter {VehiclePresentation.allows(it,car)}.map {HomeQuickAction(title=it.title,provider=provider,account=account,vin=car.getString("vin"),vehicleName=car.optString("vehicleName").take(100),action=it,temperature=if(provider=="qq") 25 else 24,minutes=if(provider=="qq") 5 else 10)}
+  return listOf(Action.LOCK,Action.AIR_ON,Action.FIND,Action.CLOSE).filter {VehiclePresentation.allows(it,car)}.map {HomeQuickAction(title=it.title,provider=provider,account=account,vin=car.getString("vin"),vehicleName=(VehicleModel.resolve(car) ?: "").take(100),action=it,temperature=if(provider=="qq") 25 else 24,minutes=if(provider=="qq") 5 else 10)}
  }
  /** Invoked on the serialized vehicle executor; no network is sent while publishing menus. */
  fun synchronize(provider: String,cars: List<JSONObject>,service: VehicleGateway,loggedIn: Boolean) {
