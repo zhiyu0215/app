@@ -1106,7 +1106,7 @@ class MainActivity: Activity() {
 
         // ── 车辆照片卡（参考 App 版式：照片 + 更换照片 + 车名 / 车型 / 能源 / 在线）
         val photo=runCatching {VehiclePhotoStore.load(this,car.getString("vin"))}.getOrNull()
-        root.addView(VehicleTabCards.hero(ui,carName(car),VehicleModel.resolve(car) ?: "",
+        root.addView(VehicleTabCards.hero(ui,carName(car),VehicleModel.variant(car),
             plate,energyLabel(car),energyColor(car),online,photo,
             onPhoto={pickVehiclePhoto(car.getString("vin"))},onSwitch={chooseCar()}))
         ui.space(root,10)

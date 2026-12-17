@@ -13,9 +13,9 @@ import java.util.Locale
  * 早期版本把它排在最前面，导致把「瑞虎8」当成车型名覆盖掉真实车型，看起来不准。
  *
  * 现在的策略：
- * 1. 先按官方顺序取完整车型名；
- * 2. 官方顺序都为空时，才用「车系 + 车型」拼装，再退到车系；
- * 3. 过滤技术代号（如 SQR6471T1E、T1E）、VIN、占位符与纯数字，避免把内部编号当车型显示；
+ * 1. 先按官方顺序取完整车型名（严格模式：过滤技术代号、VIN、占位符）；
+ * 2. 严格模式全空时，才用「车系 + 车型」拼装，再退到车系；
+ * 3. 仍然没有就放宽一次（保留 eQ1、T1E 这类短型号，宁可真名也不要兜底）；
  * 4. 用户在本机设置的车辆别名优先级最高。
  */
 object VehicleModel {
@@ -33,58 +33,86 @@ object VehicleModel {
 
     private val VIN_PATTERN = Regex("^[A-HJ-NPR-Z0-9]{11,17}$")
 
-    /** 明显的内部技术代号：SQR6471T1E / T1E / M1E / 5X 之类。 */
-    private val CODE_PATTERN = Regex("^(SQR[A-Z0-9]*|[A-Z]{1,3}\\d{1,2}[A-Z]?|[A-Z0-9]{4,})$")
+    /** 明显的内部技术代号：SQR6471T1E 这类长编号。 */
+    private val LONG_CODE = Regex("^SQR[A-Z0-9]{3,}$")
 
     private val PLACEHOLDERS = setOf("null", "-", "—", "未上报", "未知", "未设置", "无", "unknown", "none")
 
-    /** 清洗单个字段值：去掉空白、占位符、VIN、纯数字与明显不是车型名（技术代号）的内容。 */
-    private fun clean(raw: String?): String? {
+    /** 兜底清洗：只排除明显无效值（空、占位符、VIN、纯数字）。 */
+    private fun base(raw: String?): String? {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty()) return null
         if (value.lowercase(Locale.US) in PLACEHOLDERS) return null
-        if (value.all { it.isDigit() }) return null
         if (value.none { it.isLetter() }) return null
-        val upper = value.uppercase(Locale.US)
-        if (VIN_PATTERN.matches(upper)) return null
-        // 纯拉丁字母数字的组合才判定为代号；中文车型名不受影响
-        if (value.none { it.code > 0x2E80 } && CODE_PATTERN.matches(upper)) return null
+        if (VIN_PATTERN.matches(value.uppercase(Locale.US))) return null
         return value.take(40)
     }
 
-    private fun first(car: JSONObject, fields: List<String>): String? {
-        for (field in fields) clean(if (car.has(field)) car.optString(field) else null)?.let { return it }
+    /** 严格清洗：在兜底清洗之上，再排除内部技术代号与纯拉丁编号。 */
+    private fun strict(raw: String?): String? {
+        val value = base(raw) ?: return null
+        val hasCjk = value.any { it.code > 0x2E80 }
+        if (hasCjk) return value                     // 中文车型名一律可信
+        val upper = value.uppercase(Locale.US)
+        if (LONG_CODE.matches(upper)) return null     // SQR6471T1E
+        if (value.length >= 6 && value.none { it == ' ' }) return null  // 长串编号
+        return value
+    }
+
+    private fun first(car: JSONObject, fields: List<String>, pick: (String?) -> String?): String? {
+        for (field in fields) {
+            if (!car.has(field)) continue
+            pick(car.optString(field))?.let { return it }
+        }
         return null
     }
 
     /** 从单条字符串解析车型名，供只缓存了名称的场景使用。 */
-    fun resolveName(raw: String?): String? = clean(raw)
+    fun resolveName(raw: String?): String? = strict(raw) ?: base(raw)
 
     /**
      * 从车辆对象解析官方车型名，识别不到返回 null。
-     * 先走官方顺序；官方字段都没有时，才用「车系 车型」拼装，最后退到车系。
      */
     fun resolve(car: JSONObject?): String? {
         if (car == null) return null
-        first(car, OFFICIAL)?.let { return it }
-        val series = first(car, SERIES)
-        val extra = first(car, EXTRA)
+        // ① 官方顺序，严格模式
+        first(car, OFFICIAL, ::strict)?.let { return it }
+        // ② 车系 + 车型拼装（两者都可信时才拼）
+        val series = first(car, SERIES, ::strict)
+        val extra = first(car, EXTRA, ::strict)
         if (series != null && extra != null) {
             if (series.contains(extra)) return series
             if (extra.contains(series)) return extra
             return "$series $extra".take(40)
         }
-        return series ?: extra
+        series?.let { return it }
+        extra?.let { return it }
+        // ③ 放宽一次：宁可显示真实短型号（eQ1 / T1E），也不要兜底成「我的爱车」
+        first(car, OFFICIAL + SERIES + EXTRA, ::base)?.let { return it }
+        return null
     }
 
     /** 车系名（不含车型），供卡片第二行显示；识别不到返回 null。 */
     fun series(car: JSONObject?): String? {
         if (car == null) return null
-        val name = first(car, SERIES) ?: return null
-        val model = first(car, OFFICIAL) ?: return name
+        val name = first(car, SERIES, ::strict) ?: return null
+        val model = first(car, OFFICIAL, ::strict) ?: return name
         if (model == name) return null
-        if (model.startsWith(name)) return name
         return name
+    }
+
+    /** 界面上「车型」一栏的细分级描述：与显示名相同或缺失时返回空串，避免同一行重复。 */
+    fun variant(car: JSONObject?): String {
+        if (car == null) return ""
+        val name = resolve(car) ?: return ""
+        val detail = listOf("modelName", "typeDesc", "vehicleName", "carName")
+            .firstNotNullOfOrNull { key -> strict(car.optString(key).takeIf { it.isNotBlank() }) }
+        return when {
+            detail == null -> ""
+            detail == name -> ""
+            name.contains(detail) -> ""
+            else -> detail
+        }
     }
 
     /** 界面显示名称：用户别名 > 官方车型名 > 兜底文案。 */
@@ -93,5 +121,5 @@ object VehicleModel {
 
     /** 已知车型名（字符串形式）的显示名称。 */
     fun displayName(c: Context, provider: String, vin: String, model: String?): String =
-        VehicleAliases.name(c, provider, vin, clean(model) ?: FALLBACK)
+        VehicleAliases.name(c, provider, vin, resolveName(model) ?: FALLBACK)
 }
