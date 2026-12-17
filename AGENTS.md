@@ -61,6 +61,14 @@ git add . && git commit -m "说明" && git push
   - 提醒逐项开关见 `AlertSettings`（prefs `vehicle-alerts`），`alertSettingsDialog()` 对应它的防盗通知设置；`list()` 必须传 settings，否则默认全开
   - 保养卡点击统一进 `maintenanceDetailDialog()`（履历 + 修改计划 / 提醒设置 / 记录上次保养里程）；不要再写成「status==null 才进设置」，那会导致设过计划后改不了计划
   - 参考 App 的「车况体检（评分）」是它自家云端能力（原版也仅风云A9L 新通道支持），未移植
+- 蓝牙钥匙（**协议用我们自己的，不抄参考 App**）：
+  - 参考 App 的钥匙是它自建的：keystore 别名 `hajirui_ble_rsa` 生成 RSA 密钥对，激活时上报「公钥 + 它自己的 App 签名摘要 + 包名」，云端按它的签名校验（`js.java`，错误码 1020/1022/1024/2017）。换我们签名必然被拒，**这套协议不可复用，不要照抄**
+  - 我们走奇瑞官方数字钥匙云：`cloudrivechery.mychery.com/cheryAppData/DKtrans/business`（appId + transportKey + applicationFingerprint），实现在 `bluetooth-key/sdk/.../provisioning/ProvisioningClient`
+  - 页面 `bluetooth-key/src/BluetoothKeyActivity.kt`（步骤式 + 一键领取 `oneTapPrepareAndClaim`），控制指令见 `BleKeyForegroundService.sendHomeControl`
+  - 状态统一走 `BleKeyStatus.of(context,vin)`（只读服务公开字段：`isRunning/liveVin/isSessionReadyForVin/liveReconnectWaiting/liveStepVerified`），**握手未完成不得显示「已连接」**
+  - 入口四处：首页头部钥匙图标（`HomeKey.addTo`，由 `render()` 里的 `homeKey.select(...)` 提供 vin，漏掉 select 会导致图标不显示）、首页车控区底部行、车辆页底部功能区、我的页「钥匙与权限」
+  - 车控「操作方式」为蓝牙优先：`requestToggle()` 在 `BleHomeBridge.isSessionReady(vin)` 为真时先走 BLE 直连，按钮带「蓝牙」角标
+  - 仅奇瑞汽车账号（`provider=="chery"`）支持；其他协议入口显示「仅奇瑞汽车账号支持」并禁用
 - 系统通知推送（提醒的「提醒到通知栏」部分）：
   - `VehicleAlertNotifier.kt`：渠道 `vehicle-alerts`（IMPORTANCE_HIGH，API 26 必须建渠道否则通知被静默丢弃）。每条提醒一个通知，id 由标题 hash 算得（同一问题更新同一条）；同一标题 1 小时内不重复推送；问题消失后 `clear()` 清通知并删冷却记录，下次出现立刻再推
   - `VehicleAlertJob.kt`：`VehicleAlertSchedule` 用 JobScheduler（id 4103）每 15 分钟（系统最小周期）轮询，与小组件刷新同一机制，**没有常驻前台服务**；`VehicleAlertPoll.run()` 恢复会话 → `GarageCache` 取选中车 → `service.state(vin)` → 判定推送
