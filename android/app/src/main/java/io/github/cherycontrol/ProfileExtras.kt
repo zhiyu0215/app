@@ -18,14 +18,10 @@ import java.io.File
  */
 object ProfileExtras {
 
-    /** 复制脱敏日志：导出到缓存文件后读文本进剪贴板（超长截断，避免撑爆 Binder）。 */
-    fun copyRedactedLog(activity: Activity) {
-        val log = DiagnosticLog.current
-        if (log == null) {
-            Toast.makeText(activity, "诊断日志尚未初始化，请重启应用后再试", Toast.LENGTH_SHORT).show()
-            return
-        }
-        runCatching {
+    /** 复制脱敏日志：导出到缓存文件后读文本进剪贴板（超长截断，避免撑爆 Binder）。返回给用户的提示文案。 */
+    fun copyRedactedLog(activity: Activity): String {
+        val log = DiagnosticLog.current ?: return "诊断日志尚未初始化，请重启应用后再试"
+        return runCatching {
             val file = File(activity.cacheDir, "diagnostics-redacted.txt")
             log.export(file, true)
             val text = file.readText().take(600_000)
@@ -33,13 +29,7 @@ object ProfileExtras {
             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("cherylink-diagnostics", text))
             "已复制脱敏日志（${text.length / 1024} KiB）"
-        }.fold(
-            onSuccess = { msg ->
-                // 返回字符串既可能是错误提示也可能是成功提示，统一提示一次
-                Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-            },
-            onFailure = { Toast.makeText(activity, "复制失败：${it.message ?: it.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
-        )
+        }.getOrElse { "复制失败：${it.message ?: it.javaClass.simpleName}" }
     }
 
     /** 清空本地诊断日志，返回是否成功。 */

@@ -2283,7 +2283,7 @@ class MainActivity: Activity() {
             ui.label(body,"数据与诊断",12f,ui.secondary,true);ui.space(body,8)
             val data=ui.panel(0,ui.card,18)
             data.addView(ui.listRow("诊断模式与日志","本机保存 · 默认关闭 · 可开关脱敏",R.drawable.ic_info) {dialog?.dismiss();startActivity(Intent(this,DiagnosticActivity::class.java))});ui.line(data,52)
-            data.addView(ui.listRow("复制脱敏日志","导出当前诊断日志到剪贴板",R.drawable.ic_info) {dialog?.dismiss();ProfileExtras.copyRedactedLog(this)});ui.line(data,52)
+            data.addView(ui.listRow("复制脱敏日志","导出当前诊断日志到剪贴板",R.drawable.ic_info) {dialog?.dismiss();Toast.makeText(this,ProfileExtras.copyRedactedLog(this),Toast.LENGTH_SHORT).show()});ui.line(data,52)
             data.addView(ui.listRow("导入 / 导出登录态",
                 if(provider=="chery") "备份会话 · 换机免重复登录" else "仅奇瑞汽车账号支持",
                 R.drawable.ic_info,provider=="chery") {dialog?.dismiss();ProfileExtras.sessionDialog(this,ui,provider,onRestored={task("正在恢复会话…",{loggedIn=service.restore();selected=null;cars=emptyList();snapshot=JSONObject();refreshSelected()})})})
