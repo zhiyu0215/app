@@ -1265,6 +1265,8 @@ class MainActivity: Activity() {
 
         // ── 底部功能入口
         val moreCard=ui.panel(0)
+        vRow(moreCard,R.drawable.ic_key_nearby,title="蓝牙钥匙",subtitle=BleKeyStatus.subtitle(this,selected?.optString("vin"))) {BleKeyStatus.open(this,selected,selected?.let {carName(it)} ?: "")}
+        ui.line(moreCard,52)
         vRow(moreCard,R.drawable.ic_lock,title="防盗提醒",subtitle=alertSummary()) {alertSettingsDialog()}
         ui.line(moreCard,52)
         vRow(moreCard,R.drawable.ic_car,title="保养履历",subtitle=maintenanceSummary(car)) {maintenanceDetailDialog(car)}
@@ -1500,6 +1502,20 @@ class MainActivity: Activity() {
         box.addView(img,FrameLayout.LayoutParams(ui.dp(18),ui.dp(18),Gravity.CENTER))
         return box
     }
+    /** 蓝牙钥匙使用说明：把激活前置条件、配对、靠近解锁讲清楚，对应参考 App 的引导文案。 */
+    private fun bleKeyGuide() {
+        val steps = "① 开通条件\n带实体钥匙进入车内，启动车辆（不是只通电），保持不熄火等 10–30 秒，再进钥匙页点「一键领取本机钥匙」。\n\n" +
+            "② 不要先去官方 App 解绑\n需要清理由本 App 开通的钥匙时，请在本 App 的钥匙页操作；在别处解绑会留下旧授权导致激活被拒。\n\n" +
+            "③ 配对码\n首次连接车辆蓝牙时系统会弹出配对请求，按钥匙页显示的配对码确认即可。\n\n" +
+            "④ 靠近解锁 / 远离上锁\n依赖后台保活连接。请在钥匙页开启保活并允许「忽略电池优化」，同时把本 App 加入系统后台白名单，否则锁屏一段时间后会被系统断开。\n\n" +
+            "⑤ 需要的权限\n蓝牙（扫描/连接）、通知（保活提示与快捷控车）、定位（Android 11 及以下扫描蓝牙必需）。\n\n" +
+            "⑥ 车控指令\n解锁、上锁、开尾门、寻车、启动 15 分钟、熄火、车窗通风、关车窗，均为蓝牙直连下发，不经过网络。"
+        android.app.AlertDialog.Builder(this).setTitle("蓝牙钥匙使用说明").setMessage(steps)
+            .setPositiveButton("知道了",null)
+            .setNeutralButton("去钥匙页") {_,_->selected?.let {BleKeyStatus.open(this,it,carName(it))}}
+            .show()
+    }
+
     private fun vRow(parent: LinearLayout,icon: Int,tint: Int=0xFF3B7BFF.toInt(),title: String,subtitle: String,arrow: Boolean=true,enabled: Boolean=true,click: ()->Unit) {
         val row=ui.row().apply {setPadding(ui.dp(14),ui.dp(12),ui.dp(14),ui.dp(12));minimumHeight=ui.dp(62)}
         row.addView(vIconBox(icon,tint));ui.gap(row,12)
@@ -2215,6 +2231,17 @@ class MainActivity: Activity() {
             if(selected!=null) {ui.line(vehicleSettings,52);vehicleSettings.addView(ui.listRow("车辆别名",selected?.let {carName(it)} ?: "",R.drawable.ic_car) {dialog?.dismiss();renameVehicle()})}
             body.addView(vehicleSettings)
             ui.space(body,18)
+            ui.label(body,"钥匙与权限",12f,ui.secondary,true);ui.space(body,8)
+            val keyCard=ui.panel(0,ui.card,16)
+            keyCard.addView(ui.listRow("蓝牙钥匙",BleKeyStatus.subtitle(this,selected?.optString("vin")),R.drawable.ic_key_nearby,!busy) {
+                dialog?.dismiss()
+                val car=selected
+                if(car==null) {notice="请先绑定车辆后再开通蓝牙钥匙";render()} else BleKeyStatus.open(this,car,carName(car))
+            })
+            ui.line(keyCard,52)
+            keyCard.addView(ui.listRow("钥匙使用说明","激活条件 · 配对 · 靠近解锁 · 后台保活",R.drawable.ic_info) {dialog?.dismiss();bleKeyGuide()})
+            body.addView(keyCard)
+            ui.space(body,20)
             if(selected!=null) {
                 ui.label(body,"实验功能",12f,ui.secondary,true);ui.space(body,8)
                 val enabled=preferences.getBoolean("homeDiyEnabled",false)
