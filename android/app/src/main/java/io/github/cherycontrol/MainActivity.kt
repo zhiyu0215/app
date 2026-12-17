@@ -350,7 +350,7 @@ class MainActivity: Activity() {
         if(!ready || !loggedIn || preview || busy || refreshing || silentRefreshing || needsVehicleList) return
         if(!supported() || !::service.isInitialized) return
         silentRefreshing=true
-        var failure: Exception?=null
+        var failure: Throwable?=null
         VehicleExecution.execute({
             failure=runCatching {refreshSelected()}.exceptionOrNull()
             if(failure is SessionExpiredException) runCatching {garageCache.clear(provider)}
@@ -365,7 +365,7 @@ class MainActivity: Activity() {
                     if(noticeKind=="error") notice=""
                     if(::scroll.isInitialized) render()
                 } else {
-                    notice=VehicleService.message(error);noticeKind="error";render()
+                    notice=VehicleService.message(error as? Exception ?: Exception(error));noticeKind="error";render()
                 }
             }
         })
