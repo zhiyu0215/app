@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1_000_076
-        versionName = "0.5.29"
+        versionCode = providers.gradleProperty("cheryVersionCode").map(String::toInt).getOrElse(1_000_076)
+        versionName = providers.gradleProperty("cheryVersionName").getOrElse("0.5.29")
         resValue("string", "vehicle_sdk_version", bundledVehicleSDKVersion)
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

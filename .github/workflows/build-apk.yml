@@ -29,6 +29,26 @@ jobs:
         run: |
           echo "${{ secrets.CHERY_KEYSTORE_BASE64 }}" | base64 -d > $RUNNER_TEMP/chery-link.keystore
 
+      # 生成 signing.properties（构建脚本通过 CHERY_SIGNING_PROPERTIES 读取）
+      - name: Create signing properties
+        run: |
+          cat > $RUNNER_TEMP/signing.properties <<EOF
+          storeFile=$RUNNER_TEMP/chery-link.keystore
+          storePassword=${{ secrets.CHERY_KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.CHERY_KEYSTORE_ALIAS }}
+          keyPassword=${{ secrets.CHERY_KEYSTORE_PASSWORD }}
+          EOF
+          echo "CHERY_SIGNING_PROPERTIES=$RUNNER_TEMP/signing.properties" >> $GITHUB_ENV
+
+      # 地图配置：release 构建必需。优先用 secret，未配置则用占位符保证构建通过
+      - name: Configure map keys
+        run: |
+          echo "CHERY_AMAP_WEB_KEY=${CHERY_AMAP_WEB_KEY:-0123456789abcdef}" >> $GITHUB_ENV
+          echo "CHERY_AMAP_WEB_SERVICE_HOST=${CHERY_AMAP_WEB_SERVICE_HOST:-https://example.com/_AMapService}" >> $GITHUB_ENV
+        env:
+          CHERY_AMAP_WEB_KEY: ${{ secrets.CHERY_AMAP_WEB_KEY }}
+          CHERY_AMAP_WEB_SERVICE_HOST: ${{ secrets.CHERY_AMAP_WEB_SERVICE_HOST }}
+
       # 版本自增：读最新 release 标签，起始 0.1，每次 +0.1
       - name: Compute version
         id: version
@@ -36,28 +56,25 @@ jobs:
           LATEST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
           if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
             VERSION="0.1"
+            VCODE=1
           else
-            MAJOR=$(echo "$LATEST" | sed 's/^v//' | cut -d. -f1)
             MINOR=$(echo "$LATEST" | sed 's/^v//' | cut -d. -f2)
-            VERSION="${MAJOR}.$((MINOR + 1))"
+            VERSION="0.$((MINOR + 1))"
+            VCODE=$((MINOR + 1))
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Next version: $VERSION"
+          echo "versionCode=$VCODE" >> $GITHUB_OUTPUT
+          echo "Next version: $VERSION (code $VCODE)"
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Grant execute permission for gradlew
-        run: chmod +x android/gradlew || true
+        run: chmod +x android/gradlew
 
-      # 构建签名 APK（需 Android 工程位于 android/ 目录，signingConfig 读取下列环境变量）
+      # 构建签名 APK，版本号由 workflow 计算注入
       - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleRelease
-        env:
-          STORE_FILE: ${{ runner.temp }}/chery-link.keystore
-          STORE_PASSWORD: ${{ secrets.CHERY_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.CHERY_KEYSTORE_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.CHERY_KEYSTORE_PASSWORD }}
+        run: ./gradlew assembleRelease -PcheryVersionName=${{ steps.version.outputs.version }} -PcheryVersionCode=${{ steps.version.outputs.versionCode }}
 
       - name: Locate APK
         id: apk
