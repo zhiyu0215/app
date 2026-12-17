@@ -43,13 +43,18 @@ git add . && git commit -m "说明" && git push
 - 仓库无 release 时返回 404，按「已是最新」处理，不报错
 
 ## 定制行为约定
-- 车型识别：`VehicleModel.resolve()` 按官方字段优先级解析（seriesName → modelName → vehicleName → carName → typeDesc…），**不写死任何车型**；用户别名 `VehicleAliases` 优先于官方名称
+- 车型识别：`VehicleModel.resolve()` 按奇瑞官方语义取 `vehicleName → carName → modelName → typeDesc`；车系（seriesName/series/seriesTitle）**不再排在最前**（旧版拿车系当车型名，「瑞虎8」会覆盖真实车型，表现为识别不准）。两级宽松度：先严格过滤占位词 / VIN / 纯数字 / 技术代号（SQR…、纯拉丁长串），全不中再宽松兜底，保证 eQ1 这类短型号仍显示真名而不是「我的爱车」；用户别名 `VehicleAliases` 优先级最高
+- 车辆页 hero 卡「车型」栏必须用 `VehicleModel.variant()`（细分级描述，与显示名相同则返回空串），**不要再用 `resolve()`**，否则车名与车型两行显示同一个值
 - 车况刷新：**无定时刷新**。仅「首次进入」与「后台离开超过 10 分钟回来」时调用 `silentRefresh()`（静默：不显示加载横幅、不置 busy、不打断车控），另有手动下拉刷新与右上角刷新按钮
 - 刷新成功的「车况已刷新」提示已移除，不要加回；`noticeView` 只承载错误 / 加载 / 待确认
 - 车况更新时间文案：`vehicleStamp()` → `yyyy年MM月dd日HH点mm分ss秒`
 - 登录协议标签：`protocolLabel()` 显示 NTSP / DTSP / STSP / QQ 协议 / 智云 0300（取代原先写死的「老车控」）
 - 「蓝牙钥匙实测库」入口已全部移除（登录页、「我的」页、数字钥匙页），`VehicleReportsActivity` 与 `ic_key_reports` 已删除
 - 车辆页 `studioVehicle()` 为定制布局：浅灰底 + 白色圆角卡片，卡片不再使用 `clipToOutline`（离屏裁剪是滑动掉帧主因，勿加回）
+- 「我的」页 `profileContent()` 的分区顺序对齐参考 App：账号 / 车辆 / 钥匙与权限 / 实验功能 / 交互偏好 / 车辆工具 / 外观 / 桌面与小组件 / 数据与诊断 / 关于 / 退出登录
+  - 「数据与诊断」的复制脱敏日志、导出/导入登录态在 `ProfileExtras.kt`（不依赖任何第三方后端）：日志走 `DiagnosticLog.export(file, redacted=true)` 后进剪贴板；登录态读 `SecureStore("session")`，导入时校验 `accessToken` 并 `service.restore()`
+  - 参考 App 里依赖它自己后端的功能**一律不移植**（备车计划、哨兵云消息、积分商城、车主分享授权、车况体检评分），入口也不要加
+- 首页 `studioHome()` 在车控 dock 之后依次是：蓝牙钥匙行、保养提醒行、最近行程行（`driveLast` 按 VIN 懒加载一次，失败静默；平台非 0/1 时整行不出现）
 - 车辆页顶部三块卡片克隆自参考 App `com.inkedus.hajirui` 的「车辆」页：
   - `VehicleTabStyle.kt`：配色 `VStyle`（蓝 #3E61E3 / 背景 #F3F4F7 / 文字 #101114 / 绿 #12B76A / 橙 #D85A0F）、`VehicleBatteryRing` 电量环、`VehiclePhotoStore`（照片按 VIN 存 `filesDir/vehicle-photos`，最长边压到 1080，上限 2MB）
   - `VehicleTabCards.kt`：`hero()` 车辆照片卡（112×76 照片 + 更换车辆照片 + 车名/车型/能源类型/在线胶囊）、`energy()` 续航卡（纯电=续航+电量环，其余=纯电续航/燃油/平均油耗/总里程）、`quickGrid()` 2×2 快捷入口
