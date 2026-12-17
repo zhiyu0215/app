@@ -47,8 +47,16 @@ class AppUpdateActivity: Activity() {
         ui.label(current,"构建 ${ApkUpdateVerifier.build(installed)} · 安卓稳定版",12f,ui.secondary);layout.addView(current);ui.space(layout,16)
         val notes=ui.panel(18)
         ui.label(notes,"本次更新内容 · ${installed.versionName}",17f,ui.white,true);ui.space(notes,12)
-        val bundledNotes=runCatching {assets.open("release-notes-${installed.versionName}.txt").bufferedReader().use {it.readText()}}.getOrDefault("本版本暂无内置更新说明。")
-        ui.label(notes,bundledNotes,14f,ui.secondary);layout.addView(notes);ui.space(layout,20)
+        val bundledNotes=runCatching {assets.open("release-notes-${installed.versionName}.txt").bufferedReader().use {it.readText()}}.getOrDefault("本版本暂无内置更新说明，完整更新重点请查看发布页。")
+        ui.label(notes,bundledNotes,14f,ui.secondary);layout.addView(notes);ui.space(layout,16)
+        val repo=ui.panel(18)
+        ui.label(repo,"开源仓库",12f,ui.secondary);ui.space(repo,8)
+        val repoLink=ui.text(AppUpdateProtocol.REPO_URL,13f,ui.mint,true)
+        ui.interactive(repoLink) {runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(AppUpdateProtocol.REPO_URL)))}}
+        repo.addView(repoLink);ui.space(repo,12);ui.line(repo);ui.space(repo,12)
+        val releasesLink=ui.text("查看全部版本与更新重点",13f,ui.mint,true)
+        ui.interactive(releasesLink) {runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(AppUpdateProtocol.RELEASES_URL)))}}
+        repo.addView(releasesLink);layout.addView(repo);ui.space(layout,20)
         statusView=ui.text(status,14f,ui.mint).also {layout.addView(it)};ui.space(layout,12)
         progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {max=100;isIndeterminate=working && offer==null;visibility=if(working) android.view.View.VISIBLE else android.view.View.GONE;progressTintList=android.content.res.ColorStateList.valueOf(ui.mint)}
         layout.addView(progress)

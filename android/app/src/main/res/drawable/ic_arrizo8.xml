@@ -1,0 +1,34 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 车身 -->
+    <path
+        android:fillColor="#3B7BFF"
+        android:pathData="M20,58 L25,44 C27,39 31,36 37,36 L69,36 C75,36 79,39 82,44 L88,54 L91,60 L91,68 C91,71 89,73 86,73 L83,73 C82,76 79,78 76,78 C73,78 70,76 69,73 L39,73 C38,76 35,78 32,78 C29,78 26,76 25,73 L22,73 C19,73 17,71 17,68 L17,62 Z"/>
+
+    <!-- 车窗 -->
+    <path
+        android:fillColor="#BFD4FF"
+        android:pathData="M33,39 L28,48 L28,54 L80,54 L80,48 L75,39 Z"/>
+
+    <!-- 前轮 -->
+    <path
+        android:fillColor="#16202B"
+        android:pathData="M32,73 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0"/>
+    <!-- 后轮 -->
+    <path
+        android:fillColor="#16202B"
+        android:pathData="M76,73 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0"/>
+
+    <!-- 前轮毂 -->
+    <path
+        android:fillColor="#3B7BFF"
+        android:pathData="M32,73 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"/>
+    <!-- 后轮毂 -->
+    <path
+        android:fillColor="#3B7BFF"
+        android:pathData="M76,73 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"/>
+</vector>
