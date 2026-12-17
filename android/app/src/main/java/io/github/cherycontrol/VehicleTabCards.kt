@@ -204,7 +204,7 @@ object VehicleTabCards {
     }
 
     /** 保养卡：副标题文案与判定来自 VehicleMaintenance（移植自参考 App 的算法）。 */
-    fun maintenance(ui: UiKit,status: MaintenanceStatus?,onSet: ()->Unit,onRemind: ()->Unit): LinearLayout {
+    fun maintenance(ui: UiKit,status: MaintenanceStatus?,onOpen: ()->Unit): LinearLayout {
         val card=ui.column().apply {
             background=ui.shape(VStyle.card(ui),18,ui.border)
             setPadding(ui.dp(16),ui.dp(14),ui.dp(16),ui.dp(14))
@@ -226,7 +226,7 @@ object VehicleTabCards {
         val action=ui.text(if(status==null) "设置" else "提醒设置",12f,tint,true)
         head.addView(action)
         card.addView(head)
-        ui.interactive(card,true) {if(status==null) onSet() else onRemind()}
+        ui.interactive(card,true,onOpen)
         card.contentDescription="保养，${status?.detail ?: "未设置"}"
         return card
     }

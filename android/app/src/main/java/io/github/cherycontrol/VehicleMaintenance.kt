@@ -147,6 +147,32 @@ object VehicleMaintenance {
         return MaintenancePlan(server.nextKm ?: manual.nextKm,server.nextAtMs ?: manual.nextAtMs)
     }
 
+    /** 保养履历：上次保养里程 / 时间、购车日期，均取自车辆接口下发字段。 */
+    data class History(val lastKm: Int?,val lastAtMs: Long?,val purchaseAtMs: Long?,val nextKm: Int?,val nextAtMs: Long?)
+
+    fun history(context: Context,vin: String,car: JSONObject?): History {
+        fun intOf(key: String)=car?.opt(key)?.takeIf {it!=JSONObject.NULL}?.toString()?.trim()?.toIntOrNull()?.takeIf {it>0}
+        val plan=plan(context,vin,car)
+        return History(
+            // 接口没下发上次保养里程时，用用户在本机记录的值
+            lastKm=intOf("lastMaintenanceKm") ?: localLastKm(context,vin),
+            lastAtMs=millis(car?.opt("lastMaintenanceAt")),
+            purchaseAtMs=millis(car?.opt("purchaseDate")),
+            nextKm=plan.nextKm,
+            nextAtMs=plan.nextAtMs
+        )
+    }
+
+    private const val KEY_LAST_KM="last.km."
+
+    /** 用户在本机记录的「上次保养里程」。 */
+    fun localLastKm(context: Context,vin: String)=
+        context.getSharedPreferences(PREF,Context.MODE_PRIVATE).getInt(KEY_LAST_KM+key(vin),0).takeIf {it>0}
+
+    fun saveLocalLastKm(context: Context,vin: String,km: Int) {
+        context.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putInt(KEY_LAST_KM+key(vin),km).apply()
+    }
+
     /**
      * 移植自 yk2.b：返回 null 表示两项数据都没有，无法判断。
      */

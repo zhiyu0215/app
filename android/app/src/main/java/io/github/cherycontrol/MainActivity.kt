@@ -1112,12 +1112,10 @@ class MainActivity: Activity() {
         // ── 保养卡 + 车况提醒：判定逻辑移植自参考 App（VehicleMaintenance / VehicleAlerts）
         val tyres=vehicleTyreReadings(protocol)
         val maintenance=maintenanceStatus(car)
-        root.addView(VehicleTabCards.maintenance(ui,maintenance,
-            onSet={maintenancePlanDialog(car)},
-            onRemind={maintenanceRemindDialog()}))
+        root.addView(VehicleTabCards.maintenance(ui,maintenance) {maintenanceDetailDialog(car)})
         ui.space(root,10)
-        val alerts=VehicleAlerts.list(snapshot,tyres,maintenance,freshForAlerts())
-        root.addView(VehicleTabCards.alerts(ui,alerts) {vehicleData()})
+        val alerts=VehicleAlerts.list(snapshot,tyres,maintenance,freshForAlerts(),VehicleAlerts.settings(this))
+        root.addView(VehicleTabCards.alerts(ui,alerts) {alertSettingsDialog()})
         ui.space(root,10)
 
         // ── 四宫格快捷入口（2×2 独立小卡）
@@ -1125,7 +1123,7 @@ class MainActivity: Activity() {
             VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleData()},
             VehicleTabCards.QuickEntry("空调","设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",R.drawable.ic_fan,0xFF0EA5E9.toInt(),if(ui.light) 0xFFE8F4FD.toInt() else 0xFF12293A.toInt(),canControl()) {climate()},
             VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()},
-            VehicleTabCards.QuickEntry("总里程","累计 "+(number("odometer").let {if(it=="—") "未上报" else "$it km"}),R.drawable.ic_grid,VStyle.orange(ui),VStyle.orangeSoft(ui)) {vehicleData()}
+            VehicleTabCards.QuickEntry("总里程","累计 "+(number("odometer").let {if(it=="—") "未上报" else "$it km"}),R.drawable.ic_grid,VStyle.orange(ui),VStyle.orangeSoft(ui)) {mileageDialog(car)}
         )
         root.addView(VehicleTabCards.quickGrid(ui,quickEntries));ui.space(root,10)
 
@@ -1264,9 +1262,9 @@ class MainActivity: Activity() {
 
         // ── 底部功能入口
         val moreCard=ui.panel(0)
-        vRow(moreCard,R.drawable.ic_lock,title="防盗提醒",subtitle="开关 · 防盗通知设置") {vehicleData()}
+        vRow(moreCard,R.drawable.ic_lock,title="防盗提醒",subtitle=alertSummary()) {alertSettingsDialog()}
         ui.line(moreCard,52)
-        vRow(moreCard,R.drawable.ic_car,title="保养履历",subtitle="查看 · 保养记录") {vehicleData()}
+        vRow(moreCard,R.drawable.ic_car,title="保养履历",subtitle=maintenanceSummary(car)) {maintenanceDetailDialog(car)}
         ui.line(moreCard,52)
         vRow(moreCard,R.drawable.ic_grid,title="更多功能",subtitle="全部入口") {overlay=showSheet("全部车控与自定义") {body,_->homeControls(HomeBlock(kind="legacy_custom")).render(body,canControl())}}
         if(provider=="jetour") {
@@ -1349,6 +1347,93 @@ class MainActivity: Activity() {
         d.show()
     }
     private fun vehicleTyreReadings(protocol: String)=runCatching {TyreReading.from(snapshot,protocol)}.getOrDefault(TyreReading.from(JSONObject(),protocol))
+    /** 底部「防盗提醒」行副标题：当前开启了几项。 */
+    private fun alertSummary(): String {
+        val s=VehicleAlerts.settings(this)
+        if(!s.enabled) return "已关闭 · 点击开启"
+        val on=listOf(s.tyre,s.closure,s.sunroof,s.lock,s.engine,s.maintenance).count {it}
+        return "已开启 $on 项 · 点击调整"
+    }
+    /** 防盗与车况提醒：逐项开关，规则与 VehicleAlerts.list 一一对应。 */
+    private fun alertSettingsDialog() {
+        val settings=VehicleAlerts.settings(this)
+        val host=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(ui.dp(20),ui.dp(6),ui.dp(20),0)}
+        val enabledBox=CheckBox(this).apply {text="启用防盗与车况提醒";isChecked=settings.enabled}
+        host.addView(enabledBox)
+        val tyreBox=CheckBox(this).apply {text="胎压过低（低于 2.0 bar）";isChecked=settings.tyre}
+        val closureBox=CheckBox(this).apply {text="尾门 / 车窗未关";isChecked=settings.closure}
+        val sunroofBox=CheckBox(this).apply {text="天窗未关";isChecked=settings.sunroof}
+        val lockBox=CheckBox(this).apply {text="未锁车";isChecked=settings.lock}
+        val engineBox=CheckBox(this).apply {text="发动机未熄火";isChecked=settings.engine}
+        val maintainBox=CheckBox(this).apply {text="该保养了";isChecked=settings.maintenance}
+        listOf(tyreBox,closureBox,sunroofBox,lockBox,engineBox,maintainBox).forEach {host.addView(it)}
+        ui.space(host,8)
+        ui.label(host,"胎压仅在车况数据 5 分钟内判定，避免用旧数据误报。",11f,ui.secondary)
+        val d=android.app.AlertDialog.Builder(this).setTitle("防盗与车况提醒").setView(host)
+            .setPositiveButton("保存",null).setNegativeButton("取消",null).create()
+        d.setOnShowListener {d.getButton(-1).setOnClickListener {
+            VehicleAlerts.saveSettings(this,AlertSettings(
+                enabled=enabledBox.isChecked,tyre=tyreBox.isChecked,closure=closureBox.isChecked,
+                sunroof=sunroofBox.isChecked,lock=lockBox.isChecked,engine=engineBox.isChecked,
+                maintenance=maintainBox.isChecked))
+            d.dismiss();render()
+        }}
+        d.show()
+    }
+    /** 底部「保养履历」行副标题。 */
+    private fun maintenanceSummary(car: JSONObject): String {
+        val status=maintenanceStatus(car) ?: return "未设置 · 点击录入"
+        return status.title+" · "+status.detail
+    }
+    /** 保养履历：接口下发的上次保养 / 购车日期 + 本车计划的三个动作入口。 */
+    private fun maintenanceDetailDialog(car: JSONObject) {
+        val vin=car.optString("vin").ifBlank {selected?.optString("vin").orEmpty()}
+        val h=VehicleMaintenance.history(this,vin,car)
+        val dateFmt=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.CHINA)
+        fun date(ms: Long?)=ms?.let {dateFmt.format(java.util.Date(it))} ?: "未上报"
+        val status=maintenanceStatus(car)
+        val text=buildString {
+            appendLine("上次保养里程："+(h.lastKm?.let {MaintenanceStatus.thousands(it)+" km"} ?: "未上报"))
+            if(h.lastAtMs!=null) appendLine("上次保养日期："+date(h.lastAtMs))
+            appendLine("下次保养里程："+(h.nextKm?.let {MaintenanceStatus.thousands(it)+" km"} ?: "未设置"))
+            appendLine("下次保养日期："+date(h.nextAtMs))
+            if(h.purchaseAtMs!=null) appendLine("购车日期："+date(h.purchaseAtMs))
+            appendLine()
+            append(status?.let {"当前判定："+it.title+" · "+it.detail} ?: "当前判定：数据不足，先录入保养计划")
+        }
+        val host=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(ui.dp(20),ui.dp(12),ui.dp(20),ui.dp(4))}
+        ui.label(host,text.trim(),13f,ui.secondary)
+        ui.space(host,14)
+        val d=android.app.AlertDialog.Builder(this).setTitle("保养履历").setView(host).setNegativeButton("关闭",null).create()
+        host.addView(ui.action("修改保养计划",true) {d.dismiss();maintenancePlanDialog(car)});ui.space(host,8)
+        host.addView(ui.action("保养提醒设置",false) {d.dismiss();maintenanceRemindDialog()});ui.space(host,8)
+        host.addView(ui.action("把当前总里程记为上次保养",false) {
+            val odo=VehiclePresentation.number(snapshot.opt("odometer")).toDoubleOrNull()?.toInt()
+            if(odo==null || odo<=0) {Toast.makeText(this,"当前没有可用的总里程，请先刷新车况",Toast.LENGTH_SHORT).show();return@action}
+            VehicleMaintenance.saveLocalLastKm(this,vin,odo)
+            Toast.makeText(this,"已记录 ${MaintenanceStatus.thousands(odo)} km 为上次保养里程",Toast.LENGTH_SHORT).show()
+            d.dismiss();render()
+        })
+        d.show()
+    }
+    /** 总里程卡：里程口径明细，支持行程的协议可直接进行程页。 */
+    private fun mileageDialog(car: JSONObject) {
+        val odo=number("odometer").let {if(it=="—") "未上报" else "$it km"}
+        val lines=listOf(
+            "总里程：$odo",
+            "纯电续航："+VehiclePresentation.number(snapshot.opt("electricitymileageCltc")).let {if(it=="—") "未上报" else "$it km"},
+            "剩余续航："+VehiclePresentation.range(snapshot).let {if(it=="—") "未上报" else "$it km"},
+            "油量："+VehiclePresentation.number(snapshot.opt("oilSurplus"),true).let {if(it=="—") "未上报" else "$it%"},
+            "平均油耗："+VehiclePresentation.averageFuel(snapshot).let {if(it=="—") "未上报" else "$it L/100km"},
+            "电量："+VehiclePresentation.battery(snapshot).let {if(it=="—") "未上报" else "$it%"}
+        )
+        val tripsSupported=car.optString("platform") in setOf("0","1")
+        val builder=android.app.AlertDialog.Builder(this).setTitle("里程与能耗")
+            .setMessage(lines.joinToString("\n"))
+            .setNegativeButton("关闭",null)
+        if(tripsSupported) builder.setPositiveButton("行程记录") {_,_->startActivity(Intent(this,TripActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("provider",provider).putExtra("preview",preview))}
+        builder.show()
+    }
     private fun unsupportedFeatures(permissions: VehiclePermissionProfile): List<String> {
         val hidden=mutableListOf<String>()
         if(!permissions.sunroof) hidden.add("天窗控制")

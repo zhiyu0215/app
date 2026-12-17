@@ -26,22 +26,66 @@ data class VehicleAlert(
     enum class Level { WARN, INFO }
 }
 
+/**
+ * 提醒项开关 —— 对应参考 App 的防盗/车况通知设置。
+ * 每项独立开关，关闭后该规则不再上报。
+ */
+data class AlertSettings(
+    val enabled: Boolean=true,
+    val tyre: Boolean=true,
+    val closure: Boolean=true,
+    val sunroof: Boolean=true,
+    val lock: Boolean=true,
+    val engine: Boolean=true,
+    val maintenance: Boolean=true
+)
+
 object VehicleAlerts {
     /** 参考 App 的胎压阈值：2.0 bar。 */
     const val TYRE_MIN_BAR=2.0
     /** 快照新鲜度上限：超过 5 分钟不再对胎压下结论。 */
     const val FRESH_MILLIS=5L*60L*1000L
 
+    private const val PREF="vehicle-alerts"
+
+    fun settings(context: android.content.Context): AlertSettings {
+        val p=context.getSharedPreferences(PREF,android.content.Context.MODE_PRIVATE)
+        return AlertSettings(
+            enabled=p.getBoolean("enabled",true),
+            tyre=p.getBoolean("tyre",true),
+            closure=p.getBoolean("closure",true),
+            sunroof=p.getBoolean("sunroof",true),
+            lock=p.getBoolean("lock",true),
+            engine=p.getBoolean("engine",true),
+            maintenance=p.getBoolean("maintenance",true)
+        )
+    }
+
+    fun saveSettings(context: android.content.Context,settings: AlertSettings) {
+        context.getSharedPreferences(PREF,android.content.Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled",settings.enabled)
+            .putBoolean("tyre",settings.tyre)
+            .putBoolean("closure",settings.closure)
+            .putBoolean("sunroof",settings.sunroof)
+            .putBoolean("lock",settings.lock)
+            .putBoolean("engine",settings.engine)
+            .putBoolean("maintenance",settings.maintenance)
+            .apply()
+    }
+
     fun list(
         snapshot: JSONObject,
         tyres: List<TyreReading>,
         maintenance: MaintenanceStatus?,
-        fresh: Boolean
+        fresh: Boolean,
+        settings: AlertSettings=AlertSettings()
     ): List<VehicleAlert> {
         val out=mutableListOf<VehicleAlert>()
+        // 总开关关闭：一条规则都不上报
+        if(!settings.enabled) return out
 
         // ── 胎压过低（仅在数据新鲜时判定，避免拿旧数据误报）
-        if(fresh) {
+        if(fresh && settings.tyre) {
             val low=tyres.filter {it.hasData && (it.pressureKPa?.let {p->p/100.0} ?: 99.0) < TYRE_MIN_BAR}
             if(low.isNotEmpty()) {
                 val lowest=low.minOf {it.pressureKPa ?: 0.0}
@@ -53,23 +97,25 @@ object VehicleAlerts {
         }
 
         // ── 门窗 / 尾门 / 天窗
-        val closures=runCatching {VehicleClosures.readings(snapshot)}.getOrDefault(emptyList())
-        if(closures.any {it.kind=="trunk" && it.state=="open"})
-            out.add(VehicleAlert("尾门未关","尾门处于打开状态",VehicleAlert.Level.WARN,R.drawable.ic_car))
-        if(closures.any {it.kind=="window" && it.state=="open"})
-            out.add(VehicleAlert("车窗未关","至少一扇车窗未关闭",VehicleAlert.Level.WARN,R.drawable.ic_car))
-        if(sunroofOpen(snapshot))
+        if(settings.closure) {
+            val closures=runCatching {VehicleClosures.readings(snapshot)}.getOrDefault(emptyList())
+            if(closures.any {it.kind=="trunk" && it.state=="open"})
+                out.add(VehicleAlert("尾门未关","尾门处于打开状态",VehicleAlert.Level.WARN,R.drawable.ic_car))
+            if(closures.any {it.kind=="window" && it.state=="open"})
+                out.add(VehicleAlert("车窗未关","至少一扇车窗未关闭",VehicleAlert.Level.WARN,R.drawable.ic_car))
+        }
+        if(settings.sunroof && sunroofOpen(snapshot))
             out.add(VehicleAlert("天窗未关",if(snapshot.optString("sunroofStatus")=="2") "天窗处于翘起状态" else "天窗处于开启状态",VehicleAlert.Level.WARN,R.drawable.ic_car))
 
         // ── 保养
-        if(maintenance?.due==true)
+        if(settings.maintenance && maintenance?.due==true)
             out.add(VehicleAlert("该保养了",maintenance.detail,VehicleAlert.Level.WARN,R.drawable.ic_info))
 
         // ── 未锁车 / 发动机未熄火
         val engineRunning=snapshot.optString("engineState")=="1"
-        if(snapshot.optString("doorLock")=="1" && !engineRunning)
+        if(settings.lock && snapshot.optString("doorLock")=="1" && !engineRunning)
             out.add(VehicleAlert("未锁车","车门未锁，发动机已熄火",VehicleAlert.Level.WARN,R.drawable.ic_lock))
-        if(engineRunning)
+        if(settings.engine && engineRunning)
             out.add(VehicleAlert("发动机未熄火","发动机正在运转",VehicleAlert.Level.INFO,R.drawable.ic_info))
 
         return out
