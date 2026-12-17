@@ -1089,71 +1089,35 @@ class MainActivity: Activity() {
         head.addView(ui.iconButton(R.drawable.ic_refresh,"刷新车况",!busy) {refresh()})
         root.addView(head);ui.space(root,16)
 
-        // ── 车辆主卡片
-        val main=ui.panel(16)
-        val top=ui.row()
-        val photo=FrameLayout(this).apply {background=ui.shape(ui.tileSurface,14);clipToOutline=true}
-        photo.addView(ImageView(this).apply {setImageResource(R.drawable.car_side);scaleType=ImageView.ScaleType.FIT_CENTER},FrameLayout.LayoutParams(ui.dp(78),ui.dp(54),Gravity.CENTER))
-        val cam=TextView(this).apply {text="＋";textSize=12f;setTextColor(Color.WHITE);gravity=Gravity.CENTER;background=ui.shape(0xFF3B7BFF.toInt(),99)}
-        photo.addView(cam,FrameLayout.LayoutParams(ui.dp(20),ui.dp(20),Gravity.END or Gravity.BOTTOM).apply {setMargins(0,0,ui.dp(6),ui.dp(6))})
-        ui.interactive(photo,!busy) {startActivity(Intent(this,VehicleStickerActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("provider",provider).putExtra("name",carName(car)))}
-        top.addView(photo,LinearLayout.LayoutParams(ui.dp(108),ui.dp(78)))
-        ui.gap(top,14)
-        val infoCol=ui.column()
-        ui.label(infoCol,carName(car),20f,ui.white,true);ui.space(infoCol,6)
-        ui.label(infoCol,plate.ifBlank {"车牌未上报"},13f,ui.secondary);ui.space(infoCol,9)
-        val tags=ui.row()
-        tags.addView(vPill(protocolLabel(protocol),ui.tileSurface,ui.secondary));ui.gap(tags,8)
-        tags.addView(vPill(if(online) "● 在线" else "● 离线",
-            if(online) (if(ui.light) 0xFFE7F8EF.toInt() else 0xFF14321F.toInt()) else ui.tileSurface,
-            if(online) ui.ready else ui.secondary))
-        infoCol.addView(tags)
-        ui.interactive(infoCol,!busy) {chooseCar()}
-        ui.weighted(top,infoCol)
-        main.addView(top);ui.space(main,14);ui.line(main);ui.space(main,14)
+        // ── 车辆照片卡（参考 App 版式：照片 + 更换照片 + 车名 / 车型 / 能源 / 在线）
+        val photo=runCatching {VehiclePhotoStore.load(this,car.getString("vin"))}.getOrNull()
+        root.addView(VehicleTabCards.hero(ui,carName(car),VehicleModel.resolve(car) ?: "",
+            plate,energyLabel(car),energyColor(car),online,photo,
+            onPhoto={pickVehiclePhoto(car.getString("vin"))},onSwitch={chooseCar()}))
+        ui.space(root,10)
 
-        val stats=ui.row()
-        val rangeCol=ui.column()
-        val rangeHead=ui.row();rangeHead.addView(ui.icon(R.drawable.ic_grid,15,0xFF3B7BFF.toInt()));ui.gap(rangeHead,6)
-        ui.label(rangeHead,"续航",12f,ui.secondary);rangeCol.addView(rangeHead);ui.space(rangeCol,7)
-        val rangeValue=if(VehiclePresentation.electric(car)) VehiclePresentation.range(snapshot) else number("mileageSurplus")
-        val rangeRow=ui.row()
-        ui.label(rangeRow,rangeValue,25f,ui.white,true);ui.gap(rangeRow,5)
-        ui.label(rangeRow,"km",12f,ui.secondary)
-        rangeCol.addView(rangeRow)
-        ui.weighted(stats,rangeCol)
+        // ── 续航 / 能源卡
+        val electric=VehiclePresentation.electric(car)
+        val rangeValue=if(electric) VehiclePresentation.range(snapshot) else number("mileageSurplus")
+        val batteryPct=VehiclePresentation.battery(snapshot).toIntOrNull() ?: -1
+        val energyStats=listOf(
+            "纯电续航" to VehiclePresentation.number(snapshot.opt("electricitymileageCltc")).let {if(it=="—") "—" else "$it km"},
+            "燃油" to VehiclePresentation.number(snapshot.opt("oilSurplus"),true).let {if(it=="—") it else "$it%"},
+            "平均油耗" to VehiclePresentation.averageFuel(snapshot).let {if(it=="—") it else "$it L"},
+            "总里程" to number("odometer").let {if(it=="—") it else "$it km"}
+        )
+        root.addView(VehicleTabCards.energy(ui,electric,"续航",rangeValue,batteryPct,energyStats))
+        ui.space(root,10)
 
-        val divider=View(this).apply {setBackgroundColor(if(ui.light) 0x14000000 else 0x1AFFFFFF)}
-        stats.addView(divider,LinearLayout.LayoutParams(ui.dp(1),ui.dp(46)))
 
-        val fuelCol=ui.column().apply {setPadding(ui.dp(14),0,0,0)}
-        val fuelHead=ui.row();fuelHead.addView(ui.icon(R.drawable.ic_fuel,15,0xFFFF6A00.toInt()));ui.gap(fuelHead,6)
-        ui.label(fuelHead,"燃油",12f,ui.secondary);fuelCol.addView(fuelHead);ui.space(fuelCol,7)
-        val fuelText=VehiclePresentation.number(snapshot.opt("oilSurplus"),true)
-        val fuelRow=ui.row()
-        ui.label(fuelRow,if(fuelText=="—") fuelText else "$fuelText%",25f,0xFFFF6A00.toInt(),true)
-        fuelCol.addView(fuelRow);ui.space(fuelCol,8)
-        val fillPct=(fuelText.toDoubleOrNull() ?: 0.0).coerceIn(0.0,100.0)
-        val track=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;background=ui.shape(ui.border,99);clipToOutline=true}
-        track.addView(View(this).apply {background=ui.shape(0xFFFF6A00.toInt(),99)},LinearLayout.LayoutParams(0,ui.dp(6),fillPct.toFloat().coerceAtLeast(0.01f)))
-        track.addView(View(this),LinearLayout.LayoutParams(0,ui.dp(6),(100.0-fillPct).toFloat()))
-        fuelCol.addView(track,LinearLayout.LayoutParams(-1,ui.dp(6)))
-        ui.weighted(stats,fuelCol)
-        main.addView(stats);root.addView(main);ui.space(root,10)
-
-        // ── 宫格快捷入口
-        val gridCard=ui.panel(0)
-        vRow(gridCard,R.drawable.ic_car,title="车辆信息",subtitle="年款配置 · 车况与保养信息") {vehicleData()}
-        ui.line(gridCard,52)
-        vRow(gridCard,R.drawable.ic_fan,title="空调",subtitle="设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",
-            enabled=canControl()) {climate()}
-        ui.line(gridCard,52)
-        vRow(gridCard,R.drawable.ic_location,title="车辆定位",subtitle=if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "查看实时位置 · 支持寻车导航",
-            enabled=provider!="zhiyun") {location()}
-        ui.line(gridCard,52)
-        vRow(gridCard,R.drawable.ic_grid,title="总里程",subtitle="累计行驶 "+(number("odometer").let {if(it=="—") "未上报" else "$it km"}),
-            arrow=false) {vehicleData()}
-        root.addView(gridCard);ui.space(root,10)
+        // ── 四宫格快捷入口（2×2 独立小卡）
+        val quickEntries=mutableListOf(
+            VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleData()},
+            VehicleTabCards.QuickEntry("空调","设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",R.drawable.ic_fan,0xFF0EA5E9.toInt(),if(ui.light) 0xFFE8F4FD.toInt() else 0xFF12293A.toInt(),canControl()) {climate()},
+            VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()},
+            VehicleTabCards.QuickEntry("总里程","累计 "+(number("odometer").let {if(it=="—") "未上报" else "$it km"}),R.drawable.ic_grid,VStyle.orange(ui),VStyle.orangeSoft(ui)) {vehicleData()}
+        )
+        root.addView(VehicleTabCards.quickGrid(ui,quickEntries));ui.space(root,10)
 
         // ── 四轮胎压（可折叠）
         val tyres=vehicleTyreReadings(protocol)
@@ -1445,7 +1409,9 @@ class MainActivity: Activity() {
         } catch(_: Exception) {homeFileExport?.let {java.io.File(cacheDir,it).delete()};homeFileScope=null;homeFileExport=null;Toast.makeText(this,"无法打开文件选择器",Toast.LENGTH_LONG).show()}
     }
     @Deprecated("Platform document picker callback") override fun onActivityResult(request: Int,result: Int,data: Intent?) {
-        super.onActivityResult(request,result,data);if(request !in setOf(11091,11092))return
+        super.onActivityResult(request,result,data)
+        if(request==11093) {saveVehiclePhoto(result,data);return}
+        if(request !in setOf(11091,11092))return
         val target=homeFileScope;val file=homeFileExport?.takeIf {it.matches(Regex("home-layout-export-[a-f0-9-]+\\.json"))}?.let {java.io.File(cacheDir,it)};homeFileScope=null;homeFileExport=null
         val uri=data?.data
         if(result!=RESULT_OK || uri==null || uri.scheme!="content") {file?.delete();return}
@@ -1716,6 +1682,35 @@ class MainActivity: Activity() {
     private fun carName(car: JSONObject): String {
         // 车型识别以官方接口下发的车系 / 车型字段为准，不同车主显示各自真实车型。
         return VehicleModel.displayName(this,provider,car.optString("vin"),car)
+    }
+    /** 车辆页能源类型文案：纯电 / 插电混动 / 燃油。 */
+    private fun energyLabel(car: JSONObject)=when(VehiclePresentation.powertrain(car)) {
+        "electric"->"纯电";"hybrid"->"插电混动";"fuel"->"燃油";else->"能源类型未上报"
+    }
+    private fun energyColor(car: JSONObject)=when(VehiclePresentation.powertrain(car)) {
+        "electric"->VStyle.green(ui);"hybrid"->VStyle.blue(ui);"fuel"->VStyle.orange(ui);else->VStyle.faint(ui)
+    }
+    private var photoVin: String?=null
+    /** 选择车辆照片：走系统图片选择器，落盘后重绘当前页。 */
+    private fun pickVehiclePhoto(vin: String) {
+        if(vin.isBlank()) {Toast.makeText(this,"还没有读到 VIN，稍后再试",Toast.LENGTH_SHORT).show();return}
+        photoVin=vin
+        try {startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},11093)}
+        catch(_: Exception) {photoVin=null;Toast.makeText(this,"无法打开图片选择器",Toast.LENGTH_LONG).show()}
+    }
+    @Deprecated("Platform document picker callback") private fun saveVehiclePhoto(result: Int,data: Intent?) {
+        val vin=photoVin;photoVin=null
+        val uri=data?.data
+        if(result!=RESULT_OK || uri==null || vin==null) return
+        val io=Executors.newSingleThreadExecutor()
+        io.execute {
+            val outcome=runCatching {VehiclePhotoStore.save(this,vin,uri)}
+            runOnUiThread {
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                outcome.fold({ok->Toast.makeText(this,if(ok) "车辆照片已更新" else "这张图片无法使用",Toast.LENGTH_SHORT).show();render()},{Toast.makeText(this,it.message ?: "车辆照片保存失败",Toast.LENGTH_LONG).show()})
+            }
+            io.shutdown()
+        }
     }
     private fun chooseProvider() {
         if(busy || VehicleExecution.isBusy) return
