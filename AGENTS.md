@@ -55,8 +55,11 @@ git add . && git commit -m "说明" && git push
 - 仓库无 release 时返回 404，按「已是最新」处理，不报错
 
 ## 定制行为约定
-- 地图页（`VehicleMapActivity`）：release 包用的是 CI 占位 Key，`keyConfigured()` 恒为 false，所以**默认走定位兜底面板**（`renderSystemLocationPanel()`）：显示车辆上报坐标 + 复制坐标 + 「系统地图」（`geo:`，免 Key）+「高德网页」（`uri.amap.com`，免 Key）。`readLocation()` 已不依赖 `mapView`；配好真实 `CHERY_AMAP_WEB_KEY` + HTTPS 代理后才会渲染 WebView 地图
-- **解析包没有内嵌地图（已核实）**：无 amap SDK、无地图原生库、无 WebView 地图、无瓦片；首页「地图背景」只是渐变 + 车图（`ec1.java:916` 明写「不加载地图瓦片」）。它打开定位的唯一方式是 `Intent(ACTION_VIEW, "geo:lat,lng?q=lat,lng(地址)")`，失败 Toast「没有找到可用的地图应用」（`t91.java:292`）——所以「移植地图 Key」无对象，我们的 `geo:` 兜底即等价实现。解析包唯一的 amap 引用是 `restapi.amap.com/v3/geocode/regeo?key=`（`w5.smali:193`）做逆地理编码，但该 key 字段在该包内**恒为空串**（只有 `iput ""`，无任何赋值点），等于不可用
+- **车辆定位页（`VehicleMapActivity`）已按解析包重写（v0.25+）**：不再有 WebView 地图 / 高德 Key / 隐私同意弹窗，整页结构与解析包一致——自绘车图示意区（`cv4.a` 等价物，网格 + 标记 + 坐标）+「位置」段 + 详情行「车机上报 / 本次刷新 / 坐标 / 坐标系 / 数据来源」（`c91.b` / `c91.c`）+ 按钮「刷新定位 / 导航去这里」（`z92` case 5）。导航只发 `geo:lat,lng?q=lat,lng(地址)`，没有地图应用时 Toast「没有找到可用的地图应用」（`t91` case 16）
+- 「位置」是**离线区县表最近匹配**，不是逆地理接口：数据在 `android/app/src/main/assets/china_districts.csv`（来自解析包 `res/raw/`，AreaCity-JsSpider-StatsGov，MIT，高德 GCJ-02 区县中心点），算法照 `qs.e()` + `mm2.F`；阈值收紧到 0.5°（≈55km），取不到就显示「未知 / 未取到完整地址」，**绝不编造门牌地址**
+- 车机上报时间只认接口给的时间串（解析包 `uf3.H` / `uf3.f0`：今天/昨天 HH:mm · N 分钟前），解析不了就原样显示，不用手机时间冒充
+- **行程轨迹地图仍在用 WebView 高德**（`RecentTripView` + `WebMapPolicy` + `assets/map/index.html` + `build.gradle.kts` 的 `amapWebKey` 强校验），那块**不要删**；只有定位页不再用地图
+- **解析包没有内嵌地图（已核实）**：无 amap SDK、无地图原生库、无 WebView 地图、无瓦片；首页「地图背景」只是渐变 + 车图（`ec1.java:916` 明写「不加载地图瓦片」）
 - **保养履历（要求 15）走奇瑞车主服务 BFF，真数据**：`GET {bff_base}/2c/chery/car-service/reservation/read/paging-settlement-record?access_token=&pageNo=&pageSize=`，`bff_base = https://mobile-consumer-sapp.chery.cn`。响应 `{status,error,message,data={total,data[],empty}}`；记录字段（解析包 `MaintenanceRecord` 描述符全量）：`id,settlementId,reservationId,contactName,contactPhone,vehicleName,vehicleCode,vin,license,reservationType,erp,facilitator,upkeep,area,province,city,amount,receivedAmount,arrivalTime,settlementTime,syncTime,maintenanceMileage,nextMaintenanceTime,nextMaintenanceMileage,repairContractCode`。SDK：`CheryClient.maintenanceHistory(pageNo,pageSize)`；App：`VehicleService.readData("maintenance",vin,{pageNo,pageSize})` → `MaintenanceHistoryActivity`
   - 口径对齐解析包 `z92`：详情只展示 服务站 / 工单号(=settlementId) / 车架号 / 行驶里程(`maintenanceMileage` + " KM") / 结算日期(`settlementTime` 原文本)
   - **金额（amount/receivedAmount）不展示**：解析包界面同样不展示且单位未注明，只在「原始数据」里留原值，避免把分当元

@@ -51,7 +51,7 @@ class QQVehicleService(private val store: CredentialStore,config: Config,transpo
   store.write(manualKey(),JSONArray((0 until list.length()).map {list.getString(it)}.filter {it!=vin}).toString())
  }}
  override fun state(vin: String)=operation {member(vin);client.readNtspState(vin).put("_healthProtocol","qq")}
- override fun mapLocation(vin: String)=operation {member(vin);val value=client.queryNtspVehicle(vin,"/asd/v1/vehicle/location") as? JSONObject ?: error("位置格式异常");VehicleLocation.parse(value,vin)}
+ override fun mapLocation(vin: String)=operation {member(vin);val value=client.queryNtspVehicle(vin,"/asd/v1/vehicle/location") as? JSONObject ?: error("位置格式异常");VehicleLocation.parse(value,vin).copy(source=VehicleLocationSource.LION_QQ)}
  override fun location(vin: String)=mapLocation(vin).let {it.latitude to it.longitude}
  private fun protect(vin: String,work: ()->CommandTicket) {operation {
   check(pending==null) {"请先查询原指令回执"};member(vin)

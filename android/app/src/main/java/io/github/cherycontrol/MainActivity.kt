@@ -1373,7 +1373,7 @@ class MainActivity: Activity() {
         val quickEntries=mutableListOf(
             VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleInfoSheet()},
             VehicleTabCards.QuickEntry("空调","设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",R.drawable.ic_fan,0xFF0EA5E9.toInt(),if(ui.light) 0xFFE8F4FD.toInt() else 0xFF12293A.toInt(),canControl()) {climate()},
-            VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()},
+            VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "车机上报位置 · 可跳转导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()},
             VehicleTabCards.QuickEntry("保养履历","到店结算工单 · 真实里程与门店",R.drawable.ic_clock,VStyle.orange(ui),VStyle.orangeSoft(ui),provider=="chery" && car.optString("platform") in setOf("0","1","2")) {startActivity(Intent(this,MaintenanceHistoryActivity::class.java).putExtra("vin",car.optString("vin")).putExtra("provider",provider))}
         )
         // 总里程已在上方续航卡内纯展示，这里不再给子入口（多一层跳转属于冗余层级）
@@ -1953,7 +1953,7 @@ class MainActivity: Activity() {
             "window_close","window_vent","window_open"->{val action=when(block.kind) {"window_close"->Action.CLOSE;"window_vent"->Action.VENT;else->Action.OPEN};host.addView(ui.action(if(action==Action.CLOSE) "关窗" else if(action==Action.VENT) "通风" else "开窗",enabled=enabled && VehiclePresentation.allows(action,car)) {request(action)})}
             "climate"->entry("空调设置","温度与运行参数",R.drawable.ic_fan,true,true) {climate()}
             "tailgate"->entry(permissions.tailgateTitle,"查看本车可用操作",available=permissions.hasTailgate,control=true) {tailgate()}
-            "location"->entry("车辆位置","应用内查看地图",R.drawable.ic_location,platform in setOf("0","1","2","qq")) {location()}
+            "location"->entry("车辆位置","应用内查看车辆位置",R.drawable.ic_location,platform in setOf("0","1","2","qq")) {location()}
             "trip"->entry("行程记录","最近行程与轨迹",R.drawable.ic_location,platform in setOf("0","1")) {startActivity(Intent(this,TripActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("provider",provider).putExtra("preview",preview))}
             "seat"->entry("座椅舒适","加热与通风 · 按座位设置",available=platform in setOf("0","1","2"),control=true) {overlay=SeatComfortView.show(this,carName(car),enabled,::executeConfigured,selected!!.optString("platform"))}
             "charge"->entry("预约充电","每天单条计划",R.drawable.ic_power,provider=="qq") {startActivity(Intent(this,QQChargeActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("preview",preview))}

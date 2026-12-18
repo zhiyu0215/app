@@ -72,12 +72,15 @@ class VehicleService(private val store: CredentialStore, config: Config, transpo
     override fun location(vin: String): Pair<Double, Double> = mapLocation(vin).let {it.latitude to it.longitude}
     override fun mapLocation(vin: String): VehicleLocation = operation {
         val car=client.vehicles().singleOrNull {it.optString("vin")==vin} ?: error("车辆不属于当前账号")
-        val body=when(car.optString("platform")) {
+        val platform=car.optString("platform")
+        val body=when(platform) {
             "1","2" -> client.state(vin)
             "0" -> client.query("/asd/v1/vehicle/location",vin=vin) as? JSONObject ?: error("位置返回格式异常")
             else -> error("当前平台暂不支持位置查询")
         }
-        VehicleLocation.parse(body,vin)
+        // 数据来源照解析包 vh2 口径：平台 0 走定位接口，1 走 VCK 车况，2 走 STSP 车况。
+        val source=when(platform) {"0"->VehicleLocationSource.LION_QQ;"1"->VehicleLocationSource.VCK;"2"->VehicleLocationSource.STSP;else->VehicleLocationSource.UNKNOWN}
+        VehicleLocation.parse(body,vin).copy(source=source)
     }
     override fun submit(action: Action, vin: String, temperature: Int, minutes: Int) { operation {
         check(pending == null) { "请先查询原指令回执" }

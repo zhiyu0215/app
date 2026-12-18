@@ -1,6 +1,9 @@
-# 应用内车辆 Web 地图（真实 SDK 合成坐标验收通过）
+# 应用内车辆 Web 地图（行程轨迹）
 
-地图页已改为 Android 系统 WebView + 高德 JS API 2.0，本地页面 `app/src/main/assets/map/index.html`；不再依赖或打包高德 Android 原生地图/定位/搜索 SDK。车库「车辆位置」仍在 App 内打开，只有用户点击原生「打开导航」才跳转其他应用。
+> **定位页已不用地图（v0.25+）**：`VehicleMapActivity`（车辆页 → 车辆定位）按解析包重写，没有 WebView、没有高德 Key、没有隐私同意；车图区是自绘示意（网格 + 标记 + 坐标），「位置」用离线区县表近似，导航只发 `geo:` 意图。详见 `AGENTS.md`「定制行为约定」。
+> 下面这套 WebView 高德方案现在**只服务「行程记录」轨迹地图**（`RecentTripView`）。
+
+行程轨迹地图用 Android 系统 WebView + 高德 JS API 2.0，本地页面 `app/src/main/assets/map/index.html`；不再依赖或打包高德 Android 原生地图/定位/搜索 SDK。
 
 奇瑞 NTSP 与奇瑞 QQ 支持当前车辆位置读取。DTSP/智云保持不支持；不请求手机定位、不申请定位权限，WebChromeClient 也拒绝网页定位、媒体权限和文件选择。原发布证书及 applicationId cn.wfsever.cherycontrol 保持不变，Web Key 按网页来源域名配置，不再使用旧 Android Key。
 

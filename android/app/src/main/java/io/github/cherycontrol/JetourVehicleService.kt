@@ -25,7 +25,7 @@ class JetourVehicleService(private val context:Context):VehicleGateway {
   val raw=c().state(vin)
   return if(row.optString("_jetourPlatform")=="0") raw.put("_healthProtocol","ntsp") else JetourTelemetry.normalize(raw).put("_healthProtocol","stsp")
  }
- override fun mapLocation(vin:String)=VehicleLocation.parse(state(vin),vin)
+ override fun mapLocation(vin:String)=VehicleLocation.parse(state(vin),vin).copy(source=VehicleLocationSource.JETOUR)
  override fun location(vin:String):Pair<Double,Double> {val s=state(vin);return s.getDouble("lat") to s.getDouble("lon")}
  override fun readData(key:String,vin:String,parameters:JSONObject):Any? {require(parameters.length()==0);return when(key){"state"->state(vin);"permissions"->c().permissions(vin);"scenes"->c().scenes(vin);else->error("捷途暂不支持该查询")}}
  override fun submit(action:Action,vin:String,temperature:Int,minutes:Int) {

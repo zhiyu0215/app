@@ -4,7 +4,24 @@ import org.json.JSONObject
 
 enum class VehicleCoordinateSystem { UNKNOWN, GCJ02, WGS84, BD09 }
 
-data class VehicleLocation(val latitude: Double,val longitude: Double,val system: VehicleCoordinateSystem=VehicleCoordinateSystem.UNKNOWN,val reportedAt: String="") {
+/** 定位数据来源，文案照抄解析包 `vh2` 枚举（c91.c 的「数据来源」行）。 */
+enum class VehicleLocationSource(val label: String) {
+ UNKNOWN("未注明"),
+ LION_QQ("定位接口（Lion/QQ）"),
+ RT_DATA("车况回退（rt/data）"),
+ VCK("车况（VCK）"),
+ STSP("车况（STSP）"),
+ ZHIYUN("车况（智云 911）"),
+ JETOUR("车况（上报数据）")
+}
+
+data class VehicleLocation(
+ val latitude: Double,
+ val longitude: Double,
+ val system: VehicleCoordinateSystem=VehicleCoordinateSystem.UNKNOWN,
+ val reportedAt: String="",
+ val source: VehicleLocationSource=VehicleLocationSource.UNKNOWN
+) {
  init {require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0 && (latitude!=0.0 || longitude!=0.0)) {"车辆位置无效"}}
  companion object {
   fun parse(body: JSONObject,vin: String): VehicleLocation {
