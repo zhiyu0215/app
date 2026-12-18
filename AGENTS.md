@@ -59,7 +59,11 @@ git add . && git commit -m "说明" && git push
 - 「我的」页 `profileContent()` 的分区顺序对齐参考 App：账号 / 车辆 / 钥匙与权限 / 实验功能 / 交互偏好 / 车辆工具 / 外观 / 桌面与小组件 / 数据与诊断 / 关于 / 退出登录
   - 「数据与诊断」的复制脱敏日志、导出/导入登录态在 `ProfileExtras.kt`（不依赖任何第三方后端）：日志走 `DiagnosticLog.export(file, redacted=true)` 后进剪贴板；登录态读 `SecureStore("session")`，导入时校验 `accessToken` 并 `service.restore()`
   - 参考 App 里依赖它自己后端的功能**一律不移植**（备车计划、哨兵云消息、积分商城、车主分享授权、车况体检评分），入口也不要加
-- 首页 `studioHome()` 在车控 dock 之后依次是：保养提醒行、最近行程行（`driveLast` 按 VIN 懒加载一次，失败静默；平台非 0/1 时整行不出现）。**蓝牙钥匙只在顶部标题栏图标（`homeKey`）出现一处**，首页 dock 与车辆页 moreCard 都不要再加重复行
+- 首页 `studioHome()` 为定制版式（对齐参考 App，2026 改版）：顶部标题区（车名 + 蓝牙图标 `homeKey` + 定位/消息圆钮 + 第二行「绿点 + 车牌 · 车况新鲜度」+「更新于 … + 刷新」）→ 车展台 `StudioCarView` / 车况数据条 `addTelemetryBar`（顺序由 `topLayout.carFirst` 决定）→ 场景卡 → **快捷控制**（2 行共 8 个圆钮：车锁/解锁/寻车/车窗 + 空调/天窗/尾门/远程启动，卡头胎压胶囊点击跳车辆页胎压详情）→ **车辆功能** 2×2 磁贴（空调/座椅/天窗/远程启动，右上「自定义」进 `openHomeTopLayoutEditor`）→ **车辆状态** 三行（车窗/四轮胎压/车辆安全，「详情」跳车辆页）→ **操作记录**（`recentOps`，只记本会话真实下发，最多 3 条，空态写「暂没有操作记录」）→ 保养提醒行 → 最近行程行（`driveLast` 按 VIN 懒加载一次，失败静默；平台非 0/1 时整行不出现）
+  - 旧版「三圆钮 + 磁贴 dock」与横滑分页已删除，不要再加回；圆钮执行中靠 `canControl()` 置灰防连点
+  - 状态胶囊的「未知」不等于「未关」：车窗/胎压/安全数据缺失时显示「未知/未上报」，不报警也不显示「未关」
+  - **蓝牙钥匙只在顶部标题栏图标（`homeKey`）出现一处**，首页、车辆页 moreCard 都不要再加重复行
+- 「我的」页 `profileContent()` 顶部为资料卡：头像 + 账号名 + 「已同步 N 台车 · M 条操作记录」+「已登录」胶囊，下方三列固定为 **在册车辆 / 会话操作（`recentOps`）/ 车况提醒项**。参考 App 的「积分 / 粉丝 / 认证车主」来自其自家后端，按约定不移植，**不要塞假数字**
 - 车辆页顶部三块卡片克隆自参考 App `com.inkedus.hajirui` 的「车辆」页：
   - `VehicleTabStyle.kt`：配色 `VStyle`（蓝 #3E61E3 / 背景 #F3F4F7 / 文字 #101114 / 绿 #12B76A / 橙 #D85A0F）、`VehicleBatteryRing` 电量环、`VehiclePhotoStore`（照片按 VIN 存 `filesDir/vehicle-photos`，最长边压到 1080，上限 2MB）
   - `VehicleTabCards.kt`：`hero()` 车辆照片卡（112×76 照片 + 更换车辆照片 + 车名/车型/能源类型/在线胶囊）、`energy()` 续航卡（纯电=续航+电量环，其余=纯电续航/燃油/平均油耗/总里程）、`quickGrid()` 2×2 快捷入口
