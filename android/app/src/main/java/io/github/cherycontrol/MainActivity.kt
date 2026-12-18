@@ -934,7 +934,11 @@ class MainActivity: Activity() {
     private fun studioHome() {
         val header=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
         val name=ui.column()
-        ui.label(name,selected?.let {carName(it)} ?: "选择爱车",24f,ui.white,true)
+        val nameRow=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+        ui.label(nameRow,selected?.let {carName(it)} ?: "选择爱车",24f,ui.white,true)
+        // 蓝牙钥匙徽标：解析包位置为车辆名称右侧（原为右上角）
+        if(!preview && provider=="chery" && selected!=null) homeKey.addTo(nameRow,ui,!busy)
+        name.addView(nameRow)
         ui.space(name,5)
         val statusRow=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
         val plateRaw=selected?.let {
@@ -956,10 +960,17 @@ class MainActivity: Activity() {
         name.addView(statusRow)
         ui.interactive(name,!busy) {chooseCar()};ui.weighted(header,name)
 
-        if(!preview && provider=="chery" && selected!=null) homeKey.addTo(header,ui,!busy)
         header.addView(ui.iconButton(R.drawable.ic_location,"车辆定位",selected!=null && provider!="zhiyun") {location()})
         ui.gap(header,8)
-        header.addView(ui.iconButton(R.drawable.ic_alert_notify,"消息与提醒",!busy) {alertSettingsDialog()})
+        val bell=ui.iconButton(R.drawable.ic_alert_notify,"消息与提醒",!busy) {
+            // 解析包：铃声图标进入消息页（系统消息 + 哨兵提醒）
+            startActivity(Intent(this,MessageCenterActivity::class.java)
+                .putExtra("vin",selected?.optString("vin").orEmpty())
+                .putExtra("name",selected?.let {carName(it)}.orEmpty())
+                .putExtra("provider",provider))
+        }
+        bell.setOnLongClickListener {alertSettingsDialog();true}
+        header.addView(bell)
         root.addView(header)
         // 第二行：绿点 +「车牌 · 车况新鲜度」；右侧「更新于 …」+ 刷新（版式对齐解析包）
         val freshLine=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}

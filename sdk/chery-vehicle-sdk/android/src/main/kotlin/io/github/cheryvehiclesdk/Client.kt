@@ -250,6 +250,22 @@ class CheryClient(config: Config,private val transport: HTTPTransport=NativeHTTP
         require(pageSize in 1..50) { "pageSize must be in 1..50" }
         return app("2c/chery/car-service/reservation/read/paging-settlement-record",method="GET",query=mapOf("pageNo" to pageNo.toString(),"pageSize" to pageSize.toString()),retry=true) as? JSONObject ?: throw CheryException("protocol")
     }
+    /** 系统消息（解析包 MessageApi）：GET /web/message/inbox/pagingToC */
+    @Synchronized fun systemMessages(pageNo: Int=1,pageSize: Int=100): JSONObject {
+        require(pageNo>=1) { "pageNo must be >= 1" }
+        require(pageSize in 1..100) { "pageSize must be in 1..100" }
+        return app("web/message/inbox/pagingToC",method="GET",query=mapOf("pageNo" to pageNo.toString(),"pageSize" to pageSize.toString(),"messageTypeCode" to "SYSTEM_MESSAGE"),retry=true) as? JSONObject ?: throw CheryException("protocol")
+    }
+    /** 哨兵提醒（解析包 SentryMessageApi）：messageTypeCode=14,15,996,997，isSetRead 打开列表即置读 */
+    @Synchronized fun sentryMessages(pageNo: Int=1,markRead: Boolean=true): JSONObject {
+        require(pageNo>=1) { "pageNo must be >= 1" }
+        return app("web/chery/car-service/tsp-message/list",method="GET",query=mapOf("messageTypeCode" to "14,15,996,997","isSetRead" to markRead.toString(),"pageNo" to pageNo.toString(),"pageSize" to "40"),retry=true) as? JSONObject ?: throw CheryException("protocol")
+    }
+    /** 未读数（解析包 tsp-message/getUnread），无法解析时返回 0 */
+    @Synchronized fun messageUnread(): Int {
+        val v=app("web/chery/car-service/tsp-message/getUnread",method="GET",retry=true)
+        return when(v) { is Number -> v.toInt(); is JSONObject -> v.optInt("unread",v.optInt("total",0)); is String -> v.toIntOrNull() ?: 0; else -> 0 }
+    }
     @Synchronized fun state(vin: String?=null): JSONObject {
         val car=vehicle(vin); if(car.optString("platform")=="2")return STSP.state(stsp("/app-vehicle/v2/appVehicle/queryVehStatusEV",car.getString("vin")),car.getString("vin")); val v=(if(car.optString("platform")=="1") dtsp("/cheryAppData/vehicleRealtimeData/getVehicleConditionData",JSONObject().put("vin",car.getString("vin"))) else native("/asd/v1/rt/data",JSONObject().put("vin",car.getString("vin")))) as? JSONObject ?: throw CheryException("protocol")
         if(v.optString("vin")!=car.getString("vin")) throw CheryException("protocol"); return v

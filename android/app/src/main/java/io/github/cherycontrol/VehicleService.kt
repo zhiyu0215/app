@@ -131,6 +131,15 @@ class VehicleService(private val store: CredentialStore, config: Config, transpo
             val extra=parameters.keys().asSequence().count {it !in listOf("pageNo","pageSize")}
             require(extra==0) {"保养履历只接受 pageNo / pageSize"}
             client.maintenanceHistory(parameters.optInt("pageNo",1),parameters.optInt("pageSize",10))
+        };"messages"->{
+            val extra=parameters.keys().asSequence().count {it !in listOf("type","pageNo","pageSize")}
+            require(extra==0) {"消息只接受 type / pageNo / pageSize"}
+            when(parameters.optString("type","system")) {
+                "system"->client.systemMessages(parameters.optInt("pageNo",1),parameters.optInt("pageSize",100))
+                "sentry"->client.sentryMessages(parameters.optInt("pageNo",1))
+                "unread"->JSONObject().put("unread",client.messageUnread())
+                else->throw IllegalArgumentException("未知消息类型")
+            }
         };"state"->{require(parameters.length()==0);client.state(vin)};"permissions"->{require(parameters.length()==0);client.permissions(vin)};else->{
             val path=VehicleData.paths[key] ?: error("不支持的数据类型")
             client.query(path,parameters,vin)
