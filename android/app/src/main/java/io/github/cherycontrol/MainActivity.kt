@@ -41,6 +41,11 @@ class MainActivity: Activity() {
     private var needsVehicleList=false
     private val garageCache by lazy { GarageCache(SecureStore(applicationContext)) }
     private var busy=false
+    /**
+     * 蓝牙通道是否还值得优先尝试。车辆对蓝牙控车帧常静默丢弃（身份/条件不满足），
+     * 一旦本次运行里没拿到回执就关掉，后续直接走云端，避免每次都要先干等超时。
+     */
+    private var bleControlTrusted=true
     private var loggedIn=false
     private var preview=false
     private var cars=emptyList<JSONObject>()
@@ -104,6 +109,7 @@ class MainActivity: Activity() {
         homeFileScope=state?.getString("homeFileScope");homeFileExport=state?.getString("homeFileExport")
         state?.getString("homeDraftScope")?.let {key->state.getString("homeDraft")?.let {homeRestore=key to it}}
         DiagnosticLog.initialize(applicationContext)
+        CrashGuard.install(applicationContext)
         runCatching {WidgetRefreshSchedule.ensure(this)}
         runCatching {VehicleAlertSchedule.ensure(this)}
         restoredVIN=state?.getString("selectedVIN")
@@ -119,6 +125,31 @@ class MainActivity: Activity() {
             UpdateDiscovery.check(applicationContext) {
                 if(!isDestroyed && !isFinishing) showUpdateBanner()
             }
+        }
+        window.decorView.post {reportPreviousCrash()}
+    }
+    /** 上次启动崩溃过就摊开堆栈，用户直接复制即可反馈，不必再靠描述猜。 */
+    private fun reportPreviousCrash() {
+        val trace=CrashGuard.last(this) ?: return
+        CrashGuard.clear(this)
+        runCatching {
+            DiagnosticLog.current?.record("crash.previous",JSONObject().put("head",trace.lineSequence().filter {it.isNotBlank()}.take(6).joinToString(" | ").take(600)))
+        }
+        val head=trace.lineSequence().firstOrNull {it.contains("Exception") || it.contains("Error")}?.take(120) ?: "未知异常"
+        try {
+            val dialog=ui.sheet(this,"上次启动异常") {content,_->
+                content.addView(ui.text("App 上次提前退出，已记下堆栈。反馈时把下面内容复制出来即可定位。",13f,ui.secondary))
+                ui.space(content,12)
+                content.addView(ui.text(trace.lineSequence().take(28).joinToString("\n"),10f,ui.white).apply {
+                    typeface=android.graphics.Typeface.MONOSPACE
+                    setTextIsSelectable(true)
+                })
+                ui.space(content,16)
+                content.addView(ui.action("复制堆栈",true) {copyToClipboard("崩溃堆栈",trace)})
+            }
+            handler.postDelayed({if(!isFinishing && !isDestroyed) runCatching {dialog.show()}},600)
+        } catch(e: Throwable) {
+            Toast.makeText(this,"上次启动异常：$head",Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2436,7 +2467,7 @@ class MainActivity: Activity() {
             if(expected==null) {notice="状态未知，请先刷新车况";render();return}
             request(expected,temp,duration,group);return
         }
-        if(BleHomeBridge.isSessionReady(vin) && group in setOf("LOCK","ENGINE")) {
+        if(bleControlTrusted && BleHomeBridge.isSessionReady(vin) && group in setOf("LOCK","ENGINE")) {
             val bleAction=expected ?: if(group=="LOCK") Action.UNLOCK else Action.START
             request(bleAction,temp,duration,null);return
         }
@@ -2468,7 +2499,7 @@ class MainActivity: Activity() {
             if(VehicleExecution.isBusy) {Toast.makeText(this,"车控正在执行，请稍候",Toast.LENGTH_SHORT).show();return@send}
             activeAction=action
             if(preview) performPreview(action,temp,duration)
-            else if(BleHomeBridge.isSessionReady(vin) && BleHomeBridge.supports(action)) {
+            else if(bleControlTrusted && BleHomeBridge.isSessionReady(vin) && BleHomeBridge.supports(action)) {
                 busy=true; operationTitle="蓝牙发送「${actionTitle(action)}」，等待车辆回执…"; render()
                 val dispatched=BleHomeBridge.sendControl(vin,action) { ok, msg ->
                     runOnUiThread {
@@ -2485,27 +2516,23 @@ class MainActivity: Activity() {
                                 else -> Unit
                             }
                             notice="蓝牙离线 · $msg"; noticeKind="success"
+                            render()
                         } else {
-                            notice=msg; noticeKind="error"
+                            // 车辆对蓝牙控车帧可能静默丢弃（身份未确认、车端条件不满足），
+                            // 这时必须转云端再发一次，否则用户只看到「已发送」，车却不动。
+                            notice="蓝牙未确认：$msg，已转云端发送"; noticeKind="info"
+                            bleControlTrusted=false
+                            render()
+                            cloudSend(action,temp,duration,toggleGroup)
                         }
-                        render()
                     }
                 }
                 if(!dispatched) {
-                    busy=false; activeAction=null; render()
+                    busy=false; activeAction=null
+                    notice="蓝牙通道不可用，已转云端发送"; noticeKind="info"; render()
+                    cloudSend(action,temp,duration,toggleGroup)
                 }
-            } else task("正在发送「${actionTitle(action)}」…",{
-                DiagnosticLog.current?.record("command.trigger",JSONObject().put("action",action.name).put("vin",vin))
-                if(toggleGroup!=null) {
-                    val fresh=readSnapshot(vin);snapshot=fresh
-                    check(WidgetToggle.next(toggleGroup,fresh)==action) {"车况已变化，未发送指令，请核对后重新点击开关。"}
-                }
-                service.submit(action,vin,temp,duration)
-                runOnUiThread {if(!isDestroyed) {operationTitle="已受理，等待车辆最终回执…";render()}}
-                val result=service.receipt(true);notice="${actionTitle(action)}："+VehicleService.resultMessage(result);noticeKind=when(result.status) {"success"->"success";"failed"->"error";else->"pending"}
-                if(result.status=="success" && action==Action.AIR_ON) {temperature=temp;minutes=duration;climateByVIN[vin]=temp to duration}
-                try {snapshot=readSnapshot(vin);lastRefreshAt=android.os.SystemClock.elapsedRealtime();refreshQueued=false} catch(e: Exception) {if(e is SessionExpiredException) throw e;invalidateSnapshot(vin);notice+="；车况可稍后刷新"}
-            })
+            } else cloudSend(action,temp,duration,toggleGroup)
         }
         if((preferences.getBoolean("confirm",true) || stsp() || provider=="jetour") && !alreadyConfirmed) {
             val hint=if(stsp()) "STSP实验适配：不设置空调/发动机运行时长，需自行确认关闭；车况可能是历史快照。"+(if(preview) "\n本次仅更新演示状态，不发送真实指令。" else "\n将向 VIN 尾号 ${vin.takeLast(4)} 发送真实操作。") else if(preview) "仅更新演示状态，不会发送真实指令。" else when(action) {
@@ -2517,6 +2544,29 @@ class MainActivity: Activity() {
             }
             confirm("确认${actionTitle(action)}？",hint,"确认发送",send)
         } else send()
+    }
+    /**
+     * 云端车控：蓝牙那条路没拿到车辆回执时也走这里，保证「点了一定有车动作」。
+     * 逻辑与原来的在线分支完全一致，只是抽出来复用。
+     */
+    private fun cloudSend(action: Action,temp: Int,duration: Int,toggleGroup: String?) {
+        val vin=selected?.optString("vin").orEmpty()
+        if(vin.isBlank() || !::service.isInitialized || provider=="zhiyun" && !preview && !ready) {
+            busy=false;activeAction=null
+            notice="车辆服务尚未就绪，请稍后重试";noticeKind="error";render();return
+        }
+        task("正在发送「${actionTitle(action)}」…",{
+            DiagnosticLog.current?.record("command.trigger",JSONObject().put("action",action.name).put("vin",vin))
+            if(toggleGroup!=null) {
+                val fresh=readSnapshot(vin);snapshot=fresh
+                check(WidgetToggle.next(toggleGroup,fresh)==action) {"车况已变化，未发送指令，请核对后重新点击开关。"}
+            }
+            service.submit(action,vin,temp,duration)
+            runOnUiThread {if(!isDestroyed) {operationTitle="已受理，等待车辆最终回执…";render()}}
+            val result=service.receipt(true);notice="${actionTitle(action)}："+VehicleService.resultMessage(result);noticeKind=when(result.status) {"success"->"success";"failed"->"error";else->"pending"}
+            if(result.status=="success" && action==Action.AIR_ON) {temperature=temp;minutes=duration;climateByVIN[vin]=temp to duration}
+            try {snapshot=readSnapshot(vin);lastRefreshAt=android.os.SystemClock.elapsedRealtime();refreshQueued=false} catch(e: Exception) {if(e is SessionExpiredException) throw e;invalidateSnapshot(vin);notice+="；车况可稍后刷新"}
+        })
     }
     private fun performPreview(action: Action,temp: Int,duration: Int) {
         busy=true;operationTitle="演示：正在发送「${actionTitle(action)}」…";render()

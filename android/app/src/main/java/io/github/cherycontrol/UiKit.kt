@@ -143,18 +143,21 @@ class UiKit(val context: Context) {
      *  2. `setDecorFitsSystemWindows(false)` 让内容一直画到屏幕边缘，再由 [padBarInsets] 给内容留白。
      */
     fun edgeToEdge(window: Window) {
-        window.statusBarColor=Color.TRANSPARENT
-        window.navigationBarColor=Color.TRANSPARENT
-        if(android.os.Build.VERSION.SDK_INT>=29) {
-            window.isStatusBarContrastEnforced=false
-            window.isNavigationBarContrastEnforced=false
+        // 这里任何一句都不能让启动挂掉：系统栏 API 随版本差异很大，失败就保持默认外观。
+        runCatching {
+            window.statusBarColor=Color.TRANSPARENT
+            window.navigationBarColor=Color.TRANSPARENT
+            if(android.os.Build.VERSION.SDK_INT>=29) {
+                window.isStatusBarContrastEnforced=false
+                window.isNavigationBarContrastEnforced=false
+            }
+            if(android.os.Build.VERSION.SDK_INT>=30) {
+                window.setDecorFitsSystemWindows(false)
+                val paint= {window.insetsController?.setSystemBarsAppearance(iconsAppearance(),ICON_APPEARANCE_MASK)}
+                paint()
+                if(window.insetsController==null) window.decorView.post {runCatching {paint()}}
+            } else window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or legacyIconsFlags()
         }
-        if(android.os.Build.VERSION.SDK_INT>=30) {
-            window.setDecorFitsSystemWindows(false)
-            val paint= {window.insetsController?.setSystemBarsAppearance(iconsAppearance(),ICON_APPEARANCE_MASK)}
-            paint()
-            if(window.insetsController==null) window.decorView.post {paint()}
-        } else window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or legacyIconsFlags()
     }
     /** 首页背景可能是深色车图也可能是浅色画布，图标明暗要跟着背景走。 */
     fun setBarIcons(lightBackground: Boolean) {
@@ -247,7 +250,14 @@ class UiKit(val context: Context) {
     private companion object {
         /** 每个 View 首次收到的内边距，insets 只做增量，避免重复叠加。 */
         val insetBases=java.util.WeakHashMap<View,IntArray>()
-        val ICON_APPEARANCE_MASK=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        val LEGACY_ICONS_MASK=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        /**
+         * 字面量常量，别换回 `WindowInsetsController.APPEARANCE_LIGHT_*`：
+         * 那个类 API 30 才存在，写在伴生对象初始化里会让 Android 11 以下加载 UiKit 时
+         * 直接抛 NoClassDefFoundError —— 表现就是「点图标立刻退出」。
+         * 0x08 = APPEARANCE_LIGHT_STATUS_BARS，0x10 = APPEARANCE_LIGHT_NAVIGATION_BARS，
+         * 0x2000 = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR，0x10 = SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR。
+         */
+        const val ICON_APPEARANCE_MASK=0x18
+        const val LEGACY_ICONS_MASK=0x2010
     }
 }

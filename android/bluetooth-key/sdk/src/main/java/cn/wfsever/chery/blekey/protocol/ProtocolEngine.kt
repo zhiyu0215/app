@@ -88,7 +88,7 @@ class ProtocolEngine(val target:VehicleTarget,private val material:SessionMateri
             EngineState.AUTHENTICATION -> authenticationTimeoutMillis
             EngineState.SESSION -> sessionTimeoutMillis
             EngineState.ACCOUNT_PENDING -> accountTimeoutMillis
-            EngineState.CONTROL_PENDING -> 8_000L
+            EngineState.CONTROL_PENDING -> 4_000L
             else -> throw ProtocolException("Phase has no outbound batch")
         }
         return ProtocolEvent.Phase(s)

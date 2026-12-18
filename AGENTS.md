@@ -105,6 +105,7 @@ git add . && git commit -m "说明" && git push
   - 车控「操作方式」为蓝牙优先：`requestToggle()` 在 `BleHomeBridge.isSessionReady(vin)` 为真时先走 BLE 直连，按钮带「蓝牙」角标
   - **控车必须等车辆回执**：`sendHomeControl` / 快捷控制 / 靠近远离自动锁 / 钥匙页按钮统一用 `sendControlAwaitReceipt`。早期用的 `sendControl`（只写帧）会在车辆其实没执行时也报「指令已发送」并把本地状态改掉——实测车不动、App 却说成功就是它。身份（0x80）未确认前控车帧会被车辆静默丢弃，所以 `submitControl` 会先催一次身份再最多等 2.4 秒
   - 控车回执结果码有两套：SelfKeyChannel 的 `1/0`，账号事务的 `0xf3/0x5a/0x3f`；`ProtocolEngine` 已同时识别，改动时不要只留一套
+  - **蓝牙控车未确认必须转云端**：`bleControlTrusted` 为 true 才先试蓝牙；一次没拿到回执就置 false，本次运行后续直接走 `cloudSend()`。否则车辆静默丢弃时用户只有「已发送」而车不动，且每次都要干等 4 秒超时
   - 仅奇瑞汽车账号（`provider=="chery"`）支持；其他协议入口显示「仅奇瑞汽车账号支持」并禁用
 - 系统通知推送（提醒的「提醒到通知栏」部分）：
   - `VehicleAlertNotifier.kt`：渠道 `vehicle-alerts`（IMPORTANCE_HIGH，API 26 必须建渠道否则通知被静默丢弃）。每条提醒一个通知，id 由标题 hash 算得（同一问题更新同一条）；同一标题 1 小时内不重复推送；问题消失后 `clear()` 清通知并删冷却记录，下次出现立刻再推
@@ -130,6 +131,7 @@ git add . && git commit -m "说明" && git push
 - **操作日志**：`OperationLog.kt` 本机持久化（SharedPreferences + JSON），每页 10 条、上限 50 条、超出丢最早；卡片尾部固定「全部记录」，空态也不写「暂无」
 - **快捷控制**：一屏正好 4 格 —— 格宽在 `HorizontalScrollView.post` 里按实测宽度 /4 计算，不要改回固定估宽
 - **弹层底部沉浸**：`UiKit.sheet()` 在 API≥30 关闭 decor fits 并给 shell 加 `navigationBars` 底距，否则最后一行被小白条压住；子页面统一 `ui.fitSystemBars(this,view)`（`MessageCenterActivity` 已补）
+- **启动即退出的元凶（已修）**：`UiKit` 伴生对象里曾用 `android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS` 初始化常量。该类 API 30 才存在，`UiKit` 一被加载（`onCreate` 里第一句 `ui.edgeToEdge`）就 `NoClassDefFoundError`，App 直接退出。现在改成字面量 `0x18 / 0x2010`，别再换回符号引用；新增 `CrashGuard.kt` 把未捕获异常写到 `files/crash/last.txt`，下次启动弹层里可复制堆栈
 - **边到边（沉浸小白条）踩坑**：只把 `navigationBarColor` 设成页面色是不够的。解析包 `Theme.Hajirui` 的做法是**状态栏与导航栏颜色全透明** + 图标明暗跟随背景；再补两件 androidx 会代做的事：`isNavigationBarContrastEnforced=false`（targetSdk 35 在 Android 15 上默认给导航条压灰黑蒙层，就是那条不沉浸的色带）与 `setDecorFitsSystemWindows(false)`。统一入口：`UiKit.edgeToEdge(window)` + `UiKit.padBarInsets(view,padTop,padBottom,padHorizontal,padIme)`，后者按 insets 只加内边距，背景仍铺到屏幕边缘；新页面不要再手写 `systemBarColor` 或自定义 insets 监听。首页底部导航条由它自己吃底部 insets，外层 `chrome` 容器保持铺满
 - **我的页**：顺序照解析包 `rc3`（账号资料 / 会话备份 / 行程记录 / 诊断日志 / 主题·皮肤 / 车辆照片 / 桌面小组件 / 免责声明 / 关于 / 退出登录）+ `tq2`（敬请期待 / 赞赏 / 页脚）；准入码、准入答题、车控密码属其自家后端，**不移植**
 - **车辆信息弹层**：字段与顺序照解析包 `gx4`（保养提醒 / 车牌 / 车架号 / 车型 / 车型代码 / 通道 / T-Box SN / ICCID / 购车时间 / 上次保养 / 预计下次保养），空值写「—」
