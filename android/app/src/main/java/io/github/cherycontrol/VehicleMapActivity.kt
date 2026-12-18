@@ -49,7 +49,7 @@ class VehicleMapActivity: Activity() {
  private val preview get()=applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0 && intent.getBooleanExtra("preview",false)
  private val webKey get()=getString(R.string.amap_web_key)
  private val serviceHost get()=getString(R.string.amap_web_service_host)
- private val loadingTimeout=Runnable {if(!loaded && !isDestroyed && mapView!=null) showFailure("地图加载超时","请检查网络或地图服务配置后重试。")}
+ private val loadingTimeout=Runnable {if(!loaded && !isDestroyed && mapView!=null) mapFailure("地图加载超时","请检查网络或地图服务配置后重试。")}
  private val poll=object: Runnable {override fun run() {pollMap();if(resumed && mapView!=null) handler.postDelayed(this,500)}}
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
@@ -124,11 +124,11 @@ class VehicleMapActivity: Activity() {
      return if(WebMapPolicy.resource(request.url.toString(),serviceHost)) null else WebResourceResponse("text/plain","UTF-8",403,"Blocked",emptyMap(),ByteArrayInputStream(ByteArray(0)))
     }
     override fun onPageFinished(v: WebView,url: String?) {
-     if(mapView===v && epoch==pageEpoch && !WebMapPolicy.trustedDocument(url,serviceHost)) showFailure("地图页面不可用","地图页面来源校验失败，请重试。")
+     if(mapView===v && epoch==pageEpoch && !WebMapPolicy.trustedDocument(url,serviceHost)) mapFailure("地图页面不可用","地图页面来源校验失败，请重试。")
     }
-    override fun onReceivedError(v: WebView,r: WebResourceRequest,e: WebResourceError) {if(r.isForMainFrame && mapView===v) showFailure("地图网络错误","请检查网络后重试。")}
-    override fun onReceivedSslError(v: WebView,h: SslErrorHandler,e: SslError) {h.cancel();if(mapView===v) showFailure("地图连接失败","地图服务安全连接未通过，请检查网络或稍后重试。")}
-    override fun onRenderProcessGone(v: WebView,detail: RenderProcessGoneDetail): Boolean {if(mapView===v) showFailure("地图组件已停止","请重试，或更新系统 WebView 后再试。");return true}
+    override fun onReceivedError(v: WebView,r: WebResourceRequest,e: WebResourceError) {if(r.isForMainFrame && mapView===v) mapFailure("地图网络错误","请检查网络后重试。")}
+    override fun onReceivedSslError(v: WebView,h: SslErrorHandler,e: SslError) {h.cancel();if(mapView===v) mapFailure("地图连接失败","地图服务安全连接未通过，请检查网络或稍后重试。")}
+    override fun onRenderProcessGone(v: WebView,detail: RenderProcessGoneDetail): Boolean {if(mapView===v) mapFailure("地图组件已停止","请重试，或更新系统 WebView 后再试。");return true}
    }
    mapHost.addView(view,0,FrameLayout.LayoutParams(-1,-1))
    // HTTPS virtual origin gives the JS API a domain-bound referer. Coordinates are never in this URL.
@@ -136,8 +136,8 @@ class VehicleMapActivity: Activity() {
    failureScroll.visibility=View.GONE
    handler.postDelayed(loadingTimeout,25000);handler.removeCallbacks(poll);if(resumed) handler.post(poll)
    readLocation()
-  } catch(_: Exception) {showFailure("地图组件不可用","请更新系统 WebView，或检查网络后重试。")}
-  catch(_: LinkageError) {showFailure("地图组件不可用","请更新系统 WebView 后重试。")}
+  } catch(_: Exception) {mapFailure("地图组件不可用","请更新系统 WebView，或检查网络后重试。")}
+  catch(_: LinkageError) {mapFailure("地图组件不可用","请更新系统 WebView 后重试。")}
  }
  private fun pollMap() {
   val view=mapView ?: return;val epoch=pageEpoch
@@ -147,7 +147,7 @@ class VehicleMapActivity: Activity() {
    try {
     val raw=JSONTokener(value ?: "null").nextValue() as? String ?: return@evaluateJavascript
     val current=WebMapPolicy.status(raw)
-    if(current.error.isNotEmpty()) {showFailure(if(current.error=="conversion") "坐标转换失败" else "地图加载失败",if(current.error=="conversion") "坐标转换服务未完成请求，未显示车辆标记或启用导航。请检查安全代理配置后重试。" else "请检查网络、JS API Key 或安全代理配置后重试。");return@evaluateJavascript}
+    if(current.error.isNotEmpty()) {mapFailure(if(current.error=="conversion") "坐标转换失败" else "地图加载失败",if(current.error=="conversion") "坐标转换服务未完成请求，未显示车辆标记或启用导航。请检查安全代理配置后重试。" else "请检查网络、JS API Key 或安全代理配置后重试。");return@evaluateJavascript}
     if(location!=null && pointToken.isNotEmpty() && deliveredToken!=pointToken) {
      deliveredToken=pointToken
      view.evaluateJavascript("window.cheryMap.setPoint("+WebMapPolicy.point(location!!,pointToken)+")",null)
@@ -156,7 +156,7 @@ class VehicleMapActivity: Activity() {
     if(loaded) handler.removeCallbacks(loadingTimeout)
     displayedPoint=if(current.token==pointToken && pointToken.isNotEmpty() && loaded) current.point else null
     updateStatus();setControls()
-   } catch(_: Exception) {showFailure("地图状态异常","请重新加载地图后重试。")}
+   } catch(_: Exception) {mapFailure("地图状态异常","请重新加载地图后重试。")}
   }
  }
  private fun setControls() {
@@ -165,33 +165,41 @@ class VehicleMapActivity: Activity() {
   val enabled=displayedPoint!=null && loaded && !reading
   for(view in listOf(recenterButton,navigationButton)) {view.isEnabled=enabled;view.alpha=if(enabled) 1f else .4f}
  }
- /**
-  * 没有配置高德 Web（JS API）Key 时的定位兜底。
-  * 发布包用的是 CI 占位 Key，keyConfigured() 必为 false——旧逻辑直接弹一个死胡同错误页，
-  * 用户看到的就是「地图打不开」。这里改为：照常读取车辆上报坐标，并给出
-  * 系统地图（geo:，免 Key）与高德网页导航（uri.amap.com，免 Key）两个真实出口。
-  */
- private fun renderSystemLocationPanel(point: VehicleLocation?=null) {
-  val target=point ?: location
-  failure.removeAllViews()
-  ui.label(failure,"车辆位置",19f,ui.white,true);ui.space(failure,6)
-  ui.label(failure,"此安装包未配置高德地图 Key，先用系统地图查看车辆位置。",12.5f,ui.secondary)
-  ui.space(failure,16)
-  if(target==null) {
-   ui.label(failure,"正在读取车辆上报位置…",14f,ui.secondary)
-  } else {
-   val card=ui.column().apply {background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14))}
-   ui.label(card,"坐标",11f,ui.secondary);ui.space(card,4)
-   ui.label(card,String.format(java.util.Locale.ROOT,"%.6f, %.6f",target.latitude,target.longitude),17f,ui.white,true)
-   failure.addView(card);ui.space(failure,14)
-   failure.addView(ui.action("用系统地图打开",true) {openSystemMap(target)});ui.space(failure,8)
-   failure.addView(ui.action("复制坐标",false) {copyCoordinates(target)});ui.space(failure,8)
-   failure.addView(ui.action("在高德网页中打开",false) {openAmapWeb(target)});ui.space(failure,8)
+  /**
+   * 没有配置高德 Web（JS API）Key 时的定位兜底，也是地图引擎不可用时的统一降级面板。
+   * 解析包没有内嵌地图，坐标展示 + 系统地图跳转就是等价实现，绝不出现死路。
+   * 版式对齐解析包：车辆位置 / 地址 / 最后更新时间 / 更新时间戳 + 跳转按钮。
+   */
+  private fun renderSystemLocationPanel(point: VehicleLocation?=null, title: String="车辆位置", note: String="此安装包未配置高德地图 Key，先用系统地图查看车辆位置。") {
+   val target=point ?: location
+   failure.removeAllViews()
+   ui.label(failure,title,19f,ui.white,true);ui.space(failure,6)
+   ui.label(failure,note,12.5f,ui.secondary)
+   ui.space(failure,16)
+   if(target==null) {
+    ui.label(failure,"正在读取车辆上报位置…",14f,ui.secondary)
+   } else {
+    val card=ui.column().apply {background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14))}
+    ui.label(card,"坐标",11f,ui.secondary);ui.space(card,4)
+    ui.label(card,String.format(java.util.Locale.ROOT,"%.6f, %.6f",target.latitude,target.longitude),17f,ui.white,true)
+    ui.space(card,10)
+    ui.label(card,"地址",11f,ui.secondary);ui.space(card,2)
+    ui.label(card,"未提供（无逆地理编码源）",13f,ui.white,false)
+    ui.space(card,8)
+    ui.label(card,"最后更新时间",11f,ui.secondary);ui.space(card,2)
+    ui.label(card,if(target.reportedAt.isNotBlank()) target.reportedAt else "未提供",13f,ui.white,false)
+    ui.space(card,8)
+    ui.label(card,"更新时间戳",11f,ui.secondary);ui.space(card,2)
+    ui.label(card,java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.ROOT).format(java.util.Date()),13f,ui.white,false)
+    failure.addView(card);ui.space(failure,14)
+    failure.addView(ui.action("用系统地图打开",true) {openSystemMap(target)});ui.space(failure,8)
+    failure.addView(ui.action("复制坐标",false) {copyCoordinates(target)});ui.space(failure,8)
+    failure.addView(ui.action("在高德网页中打开",false) {openAmapWeb(target)});ui.space(failure,8)
+   }
+   failure.addView(ui.action("返回",false) {finish()})
+   failureScroll.visibility=View.VISIBLE
+   status.text=if(target==null) "正在读取车辆位置…" else "已读取车辆位置"
   }
-  failure.addView(ui.action("返回",false) {finish()})
-  failureScroll.visibility=View.VISIBLE
-  status.text=if(target==null) "正在读取车辆位置…" else "已读取车辆位置"
- }
  private fun copyCoordinates(point: VehicleLocation) {
   val text=String.format(java.util.Locale.ROOT,"%.6f,%.6f",point.latitude,point.longitude)
   runCatching {
@@ -253,12 +261,22 @@ class VehicleMapActivity: Activity() {
  }
  private fun recenter() {if(displayedPoint!=null) mapView?.evaluateJavascript("window.cheryMap && window.cheryMap.recenter()",null)}
  private fun clearPoint() {pointToken="";deliveredToken="";location=null;displayedPoint=null;mapView?.let {runCatching {it.evaluateJavascript("window.cheryMap && window.cheryMap.clear()",null)}};setControls()}
- private fun showFailure(title: String,message: String) {
-  ++request;reading=false;clearPoint();disposeMap();failure.removeAllViews();failureScroll.visibility=View.VISIBLE
-  ui.label(failure,title,19f,ui.white,true);ui.space(failure,10);ui.label(failure,message,14f,ui.secondary);ui.space(failure,18)
-  failure.addView(ui.action("重试") {prepareMap()})
-  status.text=title;details.text="车辆位置不会自动跳转到其他 App。";setControls()
- }
+  private fun showFailure(title: String,message: String) {
+   ++request;reading=false;clearPoint();disposeMap();failure.removeAllViews();failureScroll.visibility=View.VISIBLE
+   ui.label(failure,title,19f,ui.white,true);ui.space(failure,10);ui.label(failure,message,14f,ui.secondary);ui.space(failure,18)
+   failure.addView(ui.action("重试") {prepareMap()})
+   status.text=title;details.text="车辆位置不会自动跳转到其他 App。";setControls()
+  }
+  /**
+   * 地图引擎不可用时统一走这里：退化为解析包同款的「坐标展示 + 系统地图跳转」面板，
+   * 绝不出现死路。保留最近一次读到的坐标供展示与跳转。
+   */
+  private fun mapFailure(title: String,message: String) {
+   ++request;reading=false;displayedPoint=null;disposeMap()
+   renderSystemLocationPanel(location,title,message)
+   status.text=if(location!=null) "$title · 已切换为系统地图查看" else title
+   details.text=message+"；可点下方按钮用系统地图或高德网页查看车辆位置。";setControls()
+  }
  private fun navigate() {
   if(!preview && !sameAccount()) {showFailure("账号已变化","请返回车库重新打开位置。");return}
   val point=displayedPoint ?: return
