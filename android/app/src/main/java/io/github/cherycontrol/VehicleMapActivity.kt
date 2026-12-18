@@ -84,9 +84,7 @@ class VehicleMapActivity: Activity() {
  }
  private fun keyConfigured()=runCatching {WebMapPolicy.configuration(webKey,serviceHost);true}.getOrDefault(false)
  private fun prepareMap() {
-  if(!keyConfigured()) {
-   showFailure("地图暂不可用",if(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0) "此构建尚未配置 Web 端（JS API）Key 和 HTTPS 安全代理。" else "地图服务尚未配置，请更新应用后重试。");return
-  }
+   if(!keyConfigured()) {renderSystemLocationPanel();readLocation();return}
   if(!privacy.getBoolean("amap_web_v1",false)) {
    failure.removeAllViews();ui.label(failure,"在 App 内查看地图",18f,ui.white,true);ui.space(failure,12)
    ui.label(failure,"地图由高德提供。网页地图会连接高德及安全代理服务，车辆坐标用于地图显示，并产生必要的网络/设备信息。仅显示车辆上报位置，不申请手机定位权限。",14f,ui.secondary)
@@ -167,8 +165,54 @@ class VehicleMapActivity: Activity() {
   val enabled=displayedPoint!=null && loaded && !reading
   for(view in listOf(recenterButton,navigationButton)) {view.isEnabled=enabled;view.alpha=if(enabled) 1f else .4f}
  }
+ /**
+  * 没有配置高德 Web（JS API）Key 时的定位兜底。
+  * 发布包用的是 CI 占位 Key，keyConfigured() 必为 false——旧逻辑直接弹一个死胡同错误页，
+  * 用户看到的就是「地图打不开」。这里改为：照常读取车辆上报坐标，并给出
+  * 系统地图（geo:，免 Key）与高德网页导航（uri.amap.com，免 Key）两个真实出口。
+  */
+ private fun renderSystemLocationPanel(point: VehicleLocation?=null) {
+  val target=point ?: location
+  failure.removeAllViews()
+  ui.label(failure,"车辆位置",19f,ui.white,true);ui.space(failure,6)
+  ui.label(failure,"此安装包未配置高德地图 Key，先用系统地图查看车辆位置。",12.5f,ui.secondary)
+  ui.space(failure,16)
+  if(target==null) {
+   ui.label(failure,"正在读取车辆上报位置…",14f,ui.secondary)
+  } else {
+   val card=ui.column().apply {background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14))}
+   ui.label(card,"坐标",11f,ui.secondary);ui.space(card,4)
+   ui.label(card,String.format(java.util.Locale.ROOT,"%.6f, %.6f",target.latitude,target.longitude),17f,ui.white,true)
+   failure.addView(card);ui.space(failure,14)
+   failure.addView(ui.action("用系统地图打开",true) {openSystemMap(target)});ui.space(failure,8)
+   failure.addView(ui.action("复制坐标",false) {copyCoordinates(target)});ui.space(failure,8)
+   failure.addView(ui.action("在高德网页中打开",false) {openAmapWeb(target)});ui.space(failure,8)
+  }
+  failure.addView(ui.action("返回",false) {finish()})
+  failureScroll.visibility=View.VISIBLE
+  status.text=if(target==null) "正在读取车辆位置…" else "已读取车辆位置"
+ }
+ private fun copyCoordinates(point: VehicleLocation) {
+  val text=String.format(java.util.Locale.ROOT,"%.6f,%.6f",point.latitude,point.longitude)
+  runCatching {
+   (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("车辆坐标",text))
+  }
+  Toast.makeText(this,"已复制坐标 $text",Toast.LENGTH_SHORT).show()
+ }
+ /** 系统地图：geo: URI 不需要任何 Key；没有地图 App 时自动退回高德网页。 */
+ private fun openSystemMap(point: VehicleLocation) {
+  val q=String.format(java.util.Locale.ROOT,"%.6f,%.6f",point.latitude,point.longitude)
+  if(runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:$q?q=$q(车辆位置)")));true}.getOrDefault(false)) return
+  openAmapWeb(point)
+ }
+ private fun openAmapWeb(point: VehicleLocation) {
+  val url=String.format(java.util.Locale.ROOT,"https://uri.amap.com/marker?position=%.6f,%.6f&name=车辆位置&coordinate=gaode&callnative=1",point.longitude,point.latitude)
+  if(runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)));true}.getOrDefault(false)) return
+  Toast.makeText(this,"没有可用的地图或浏览器",Toast.LENGTH_SHORT).show()
+ }
+
  private fun readLocation() {
-  if(reading || mapView==null || isDestroyed) return
+  if(reading || isDestroyed) return
   reading=true;val generation=++request;clearPoint();status.text="正在读取车辆上报位置…";setControls()
   VehicleExecution.executor.execute {
    try {
@@ -196,7 +240,7 @@ class VehicleMapActivity: Activity() {
  }
  private fun sameAccount()=VehicleProviders.active(this)==provider && runCatching {WidgetStore.currentAccount(this,provider)==account}.getOrDefault(false)
  private fun display(point: VehicleLocation) {
-  if(mapView==null) return
+  if(mapView==null) {location=point;displayedPoint=point;renderSystemLocationPanel(point);updateStatus();setControls();return}
   location=point;displayedPoint=null;pointToken=UUID.randomUUID().toString();deliveredToken=""
   updateStatus();setControls()
  }
