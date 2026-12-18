@@ -103,6 +103,8 @@ git add . && git commit -m "说明" && git push
   - 状态统一走 `BleKeyStatus.of(context,vin)`（只读服务公开字段：`isRunning/liveVin/isSessionReadyForVin/liveReconnectWaiting/liveStepVerified`），**握手未完成不得显示「已连接」**
   - 入口四处：首页头部钥匙图标（`HomeKey.addTo`，由 `render()` 里的 `homeKey.select(...)` 提供 vin，漏掉 select 会导致图标不显示）、首页车控区底部行、车辆页底部功能区、我的页「钥匙与权限」
   - 车控「操作方式」为蓝牙优先：`requestToggle()` 在 `BleHomeBridge.isSessionReady(vin)` 为真时先走 BLE 直连，按钮带「蓝牙」角标
+  - **控车必须等车辆回执**：`sendHomeControl` / 快捷控制 / 靠近远离自动锁 / 钥匙页按钮统一用 `sendControlAwaitReceipt`。早期用的 `sendControl`（只写帧）会在车辆其实没执行时也报「指令已发送」并把本地状态改掉——实测车不动、App 却说成功就是它。身份（0x80）未确认前控车帧会被车辆静默丢弃，所以 `submitControl` 会先催一次身份再最多等 2.4 秒
+  - 控车回执结果码有两套：SelfKeyChannel 的 `1/0`，账号事务的 `0xf3/0x5a/0x3f`；`ProtocolEngine` 已同时识别，改动时不要只留一套
   - 仅奇瑞汽车账号（`provider=="chery"`）支持；其他协议入口显示「仅奇瑞汽车账号支持」并禁用
 - 系统通知推送（提醒的「提醒到通知栏」部分）：
   - `VehicleAlertNotifier.kt`：渠道 `vehicle-alerts`（IMPORTANCE_HIGH，API 26 必须建渠道否则通知被静默丢弃）。每条提醒一个通知，id 由标题 hash 算得（同一问题更新同一条）；同一标题 1 小时内不重复推送；问题消失后 `clear()` 清通知并删冷却记录，下次出现立刻再推

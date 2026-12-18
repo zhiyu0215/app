@@ -1110,7 +1110,7 @@ class BluetoothKeyActivity: Activity(), BleKeyForegroundService.StateObserver {
             return
         }
         fun execute() {
-            client.sendControl(command) { ok, msg ->
+            client.sendControlAwaitReceipt(command) { ok, msg ->
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 if (ok) bleControlHint?.text = "✓ $msg"
             }

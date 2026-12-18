@@ -2469,7 +2469,7 @@ class MainActivity: Activity() {
             activeAction=action
             if(preview) performPreview(action,temp,duration)
             else if(BleHomeBridge.isSessionReady(vin) && BleHomeBridge.supports(action)) {
-                busy=true; operationTitle="蓝牙离线发送「${actionTitle(action)}」…"; render()
+                busy=true; operationTitle="蓝牙发送「${actionTitle(action)}」，等待车辆回执…"; render()
                 val dispatched=BleHomeBridge.sendControl(vin,action) { ok, msg ->
                     runOnUiThread {
                         if(isDestroyed) return@runOnUiThread

@@ -225,9 +225,12 @@ class ProtocolEngine(val target:VehicleTarget,private val material:SessionMateri
                 val pending = checkNotNull(pendingControl)
                 val body = checkNotNull(cipher).open(response.content, checkNotNull(receiveCounter))
                 val (result, reason) = PostAuth.parseResult(body, pending.action)
+                // 车辆固件存在两套结果码：SelfKeyChannel 用 1/0，账号事务用 f3/5a/3f。
+                // 控车回执两种都可能出现，全部识别，避免「车已执行却报未确认」。
                 val outcome = when (result) {
-                    1 -> Outcome.CONFIRMED
-                    0 -> Outcome.REJECTED
+                    1, 0xf3 -> Outcome.CONFIRMED
+                    0, 0x3f -> Outcome.REJECTED
+                    0x5a -> Outcome.PENDING
                     else -> Outcome.UNKNOWN
                 }
                 pendingControl = null

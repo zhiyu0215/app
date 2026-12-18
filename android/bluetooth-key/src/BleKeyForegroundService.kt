@@ -149,9 +149,9 @@ class BleKeyForegroundService : Service() {
             }
             return
         }
-        acquireBriefWakeLock(10_000L)
-        client.sendControl(command) { ok, msg ->
-            if (liveClient !== client) return@sendControl
+        acquireBriefWakeLock(12_000L)
+        client.sendControlAwaitReceipt(command) { ok, msg ->
+            if (liveClient !== client) return@sendControlAwaitReceipt
             releaseWakeLock()
             Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
             liveLastControlMsg = if (ok) "✓ $msg" else msg
@@ -386,8 +386,9 @@ class BleKeyForegroundService : Service() {
                 "TAIL_OPEN" -> CheryBleKeyClient.ControlCommand.TRUNK_OPEN
                 else -> return false
             }
-            activeService?.acquireBriefWakeLock(10_000L)
-            client.sendControl(cmd) { ok, msg ->
+            activeService?.acquireBriefWakeLock(12_000L)
+            // 必须等车辆回执：只写帧就当成功会掩盖「车辆根本没执行」。
+            client.sendControlAwaitReceipt(cmd) { ok, msg ->
                 activeService?.releaseWakeLock()
                 liveLastControlMsg = if (ok) "✓ $msg" else msg
                 if (isRunning) {
@@ -739,8 +740,8 @@ class BleKeyForegroundService : Service() {
                 nearHitCount = 0
                 lastProximityActionAtMs = nowMs
                 liveProximityStatus = "靠近自动解锁（$avg dBm · $nowLabel）"
-                activeService?.acquireBriefWakeLock(8_000L)
-                client.sendControl(CheryBleKeyClient.ControlCommand.UNLOCK) { ok, _ ->
+                activeService?.acquireBriefWakeLock(10_000L)
+                client.sendControlAwaitReceipt(CheryBleKeyClient.ControlCommand.UNLOCK) { ok, _ ->
                     if (ok) lastKnownLocked = false
                     activeService?.releaseWakeLock()
                     if (isRunning) activeService?.refreshNotification()
@@ -763,8 +764,8 @@ class BleKeyForegroundService : Service() {
                 farHitCount = 0
                 lastProximityActionAtMs = nowMs
                 liveProximityStatus = "远离自动上锁（$avg dBm · $nowLabel）"
-                activeService?.acquireBriefWakeLock(8_000L)
-                client.sendControl(CheryBleKeyClient.ControlCommand.LOCK) { ok, _ ->
+                activeService?.acquireBriefWakeLock(10_000L)
+                client.sendControlAwaitReceipt(CheryBleKeyClient.ControlCommand.LOCK) { ok, _ ->
                     if (ok) lastKnownLocked = true
                     activeService?.releaseWakeLock()
                     if (isRunning) activeService?.refreshNotification()

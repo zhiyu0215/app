@@ -140,12 +140,15 @@ class CheryBleKeyClient(
 
     private data class PendingControl(val title: String, val callback: (Boolean, String) -> Unit)
     private var pendingControl: PendingControl? = null
+    private val IDENTITY_WAIT_MILLIS = 2_400L
+    private val IDENTITY_POLL_MILLIS = 400L
 
     private fun finishControl(outcome: Outcome, reason: Int = 0) {
         val pending = pendingControl ?: return
         pendingControl = null
         val detail = when (outcome) {
             Outcome.CONFIRMED -> "车辆已确认"
+            Outcome.PENDING -> "车辆处理中，请稍后刷新车况"
             Outcome.REJECTED -> "车辆拒绝执行" + when (reason) {
                 0 -> "（车辆条件不满足）"
                 1 -> "（控制器反馈失败）"
@@ -157,6 +160,14 @@ class CheryBleKeyClient(
             else -> "未收到有效回执，请确认车辆状态"
         }
         ui.post { pending.callback(outcome == Outcome.CONFIRMED, "蓝牙「${pending.title}」$detail") }
+        diagnostics.record(
+            when (outcome) {
+                Outcome.CONFIRMED -> DiagnosticLog.Event.CONTROL_CONFIRMED
+                Outcome.REJECTED -> DiagnosticLog.Event.CONTROL_REJECTED
+                else -> DiagnosticLog.Event.CONTROL_UNCONFIRMED
+            },
+            reason.takeIf { it != 0 }
+        )
     }
 
     fun sendControl(command: ControlCommand, callback: (Boolean, String) -> Unit) =
@@ -165,16 +176,33 @@ class CheryBleKeyClient(
     fun sendControlAwaitReceipt(command: ControlCommand, callback: (Boolean, String) -> Unit) =
         submitControl(command, true, callback)
 
-    private fun submitControl(command: ControlCommand, waitForReceipt: Boolean, callback: (Boolean, String) -> Unit) {
+    private fun submitControl(command: ControlCommand, waitForReceipt: Boolean, callback: (Boolean, String) -> Unit, waitedForIdentity: Long = 0L) {
         if (closed) { ui.post { callback(false, "蓝牙连接已关闭。") }; return }
         worker.post {
             val currentEngine = engine
-            if (!active || gatt == null || currentEngine == null || currentEngine.state != EngineState.VERIFIED) {
+            val awaitingIdentity = waitForReceipt && !identityConfirmed
+            val usable = currentEngine != null && (currentEngine.state == EngineState.VERIFIED ||
+                (awaitingIdentity && currentEngine.state == EngineState.ACCOUNT_PENDING))
+            if (!active || gatt == null || !usable) {
                 ui.post { callback(false, "请先建立蓝牙加密会话后再控车。") }
                 return@post
             }
-            if (waitForReceipt && !identityConfirmed) {
-                ui.post { callback(false, "请等待车辆确认本机身份") }
+            if (awaitingIdentity) {
+                // 车辆确认本机身份之前，控车帧会被静默丢弃（App 却以为发出去了）。
+                // 这里先催一次身份消息，再最多等 2.4 秒，让指令与身份确认的时序对上。
+                if (!identitySent) sendIdentityIfReady()
+                if (waitedForIdentity < IDENTITY_WAIT_MILLIS) {
+                    val round = generation
+                    worker.postDelayed({
+                        if (generation == round) submitControl(command, true, callback, waitedForIdentity + IDENTITY_POLL_MILLIS)
+                        else ui.post { callback(false, "蓝牙连接已变化，请重新发起操作。") }
+                    }, IDENTITY_POLL_MILLIS)
+                    return@post
+                }
+            }
+            val ready = engine
+            if (ready == null || ready.state != EngineState.VERIFIED) {
+                ui.post { callback(false, "车辆尚未完成身份确认，请稍后重试。") }
                 return@post
             }
             if (!writes.isIdle) {
@@ -189,11 +217,14 @@ class CheryBleKeyClient(
                 val payload = hexBytes(command.tlvHex)
                 val now = SystemClock.elapsedRealtime()
                 if (waitForReceipt) {
-                    val update = currentEngine.sendControlAwaitReceipt(payload, now)
+                    // 先登记等待，再写入；否则回执可能早于登记到达而被丢掉。
                     pendingControl = PendingControl(command.title, callback)
+                    val update = try { ready.sendControlAwaitReceipt(payload, now) }
+                    catch (e: Exception) { pendingControl = null; throw e }
+                    diagnostics.record(DiagnosticLog.Event.CONTROL_SENT)
                     apply(update)
                 } else {
-                    apply(currentEngine.sendControlCommand(payload, now))
+                    apply(ready.sendControlCommand(payload, now))
                     ui.post { callback(true, "蓝牙「${command.title}」指令已发送") }
                 }
             } catch (_: Exception) {
