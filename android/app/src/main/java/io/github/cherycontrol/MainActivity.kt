@@ -1069,12 +1069,7 @@ class MainActivity: Activity() {
             items.forEachIndexed {i,item->if(i>0) ui.gap(line,10);ui.weighted(line,item)}
             dock.addView(line)
         }
-        // ── 蓝牙钥匙入口：状态来自真实连接，未开通/未连接时提示进入钥匙页
-        ui.space(dock,14)
-        val keyState=BleKeyStatus.of(this,car.optString("vin"))
-        dock.addView(ui.listRow("蓝牙钥匙",keyState.title+" · "+keyState.detail,R.drawable.ic_key_nearby,!busy) {
-            BleKeyStatus.open(this,car,carName(car))
-        })
+        // 蓝牙钥匙入口只保留在顶部标题栏图标（homeKey），此处不再重复一行
         // ── 保养提醒：与车辆页共用同一份判定逻辑，避免两处口径不一致
         val maint=maintenanceStatus(car)
         if(maint!=null) {

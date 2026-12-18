@@ -54,7 +54,7 @@ git add . && git commit -m "说明" && git push
 - 「我的」页 `profileContent()` 的分区顺序对齐参考 App：账号 / 车辆 / 钥匙与权限 / 实验功能 / 交互偏好 / 车辆工具 / 外观 / 桌面与小组件 / 数据与诊断 / 关于 / 退出登录
   - 「数据与诊断」的复制脱敏日志、导出/导入登录态在 `ProfileExtras.kt`（不依赖任何第三方后端）：日志走 `DiagnosticLog.export(file, redacted=true)` 后进剪贴板；登录态读 `SecureStore("session")`，导入时校验 `accessToken` 并 `service.restore()`
   - 参考 App 里依赖它自己后端的功能**一律不移植**（备车计划、哨兵云消息、积分商城、车主分享授权、车况体检评分），入口也不要加
-- 首页 `studioHome()` 在车控 dock 之后依次是：蓝牙钥匙行、保养提醒行、最近行程行（`driveLast` 按 VIN 懒加载一次，失败静默；平台非 0/1 时整行不出现）
+- 首页 `studioHome()` 在车控 dock 之后依次是：保养提醒行、最近行程行（`driveLast` 按 VIN 懒加载一次，失败静默；平台非 0/1 时整行不出现）。**蓝牙钥匙只在顶部标题栏图标（`homeKey`）出现一处**，dock 里不要再加重复行
 - 车辆页顶部三块卡片克隆自参考 App `com.inkedus.hajirui` 的「车辆」页：
   - `VehicleTabStyle.kt`：配色 `VStyle`（蓝 #3E61E3 / 背景 #F3F4F7 / 文字 #101114 / 绿 #12B76A / 橙 #D85A0F）、`VehicleBatteryRing` 电量环、`VehiclePhotoStore`（照片按 VIN 存 `filesDir/vehicle-photos`，最长边压到 1080，上限 2MB）
   - `VehicleTabCards.kt`：`hero()` 车辆照片卡（112×76 照片 + 更换车辆照片 + 车名/车型/能源类型/在线胶囊）、`energy()` 续航卡（纯电=续航+电量环，其余=纯电续航/燃油/平均油耗/总里程）、`quickGrid()` 2×2 快捷入口
