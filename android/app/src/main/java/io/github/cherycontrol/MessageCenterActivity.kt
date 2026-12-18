@@ -29,7 +29,7 @@ import java.util.Locale
  */
 internal class MessageCenterActivity : Activity() {
     private val ui by lazy { UiKit(this) }
-    private var service: VehicleService? = null
+    private var service: io.github.cherycontrol.VehicleGateway? = null
     private var vin = ""
     private var carName = ""
     private var provider = "chery"
@@ -158,7 +158,7 @@ internal class MessageCenterActivity : Activity() {
         VehicleExecution.executor.execute {
             try {
                 svc.restore()
-                val value = svc.readData("messages", vin, JSONObject().put("type", "unread")).optInt("unread", 0)
+                val value = (svc.readData("messages", vin, JSONObject().put("type", "unread")) as? JSONObject)?.optInt("unread", 0) ?: 0
                 runOnUiThread { if (gen == generation) { unread = value; render() } }
             } catch (_: Throwable) {
             }
@@ -189,7 +189,7 @@ internal class MessageCenterActivity : Activity() {
                 svc.restore()
                 val params = JSONObject().put("type", kind).put("pageNo", page)
                 if (kind == "system") params.put("pageSize", 100)
-                val data = svc.readData("messages", vin, params)
+                val data = (svc.readData("messages", vin, params) as? JSONObject) ?: JSONObject()
                 val rows = data.optJSONArray("data") ?: data.optJSONArray("rows") ?: JSONArray()
                 val all = data.optInt("total", rows.length())
                 runOnUiThread {
