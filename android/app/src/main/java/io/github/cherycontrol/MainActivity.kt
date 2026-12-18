@@ -1291,7 +1291,7 @@ class MainActivity: Activity() {
 
         // ── 四宫格快捷入口（2×2 独立小卡）
         val quickEntries=mutableListOf(
-            VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleData()},
+            VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleInfoSheet()},
             VehicleTabCards.QuickEntry("空调","设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",R.drawable.ic_fan,0xFF0EA5E9.toInt(),if(ui.light) 0xFFE8F4FD.toInt() else 0xFF12293A.toInt(),canControl()) {climate()},
             VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()}
         )
@@ -1890,6 +1890,70 @@ class MainActivity: Activity() {
             })
         }
     }
+    /** 复制到剪贴板（车架号 / ICCID / 车牌等敏感信息走这里，不做任何上报）。 */
+    private fun copyToClipboard(label: String,value: String) {
+        val text=value.trim()
+        if(text.isBlank() || text=="null") {Toast.makeText(this,"暂无可复制内容",Toast.LENGTH_SHORT).show();return}
+        val manager=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        manager.setPrimaryClip(android.content.ClipData.newPlainText(label,text))
+        Toast.makeText(this,"已复制$label",Toast.LENGTH_SHORT).show()
+    }
+    /**
+     * 车辆信息弹层（版式对齐解析包）：头部 → 明细行（车架号 / 车牌 / ICCID 可复制）→ 保养提醒入口 → 隐私提示。
+     * 只展示车辆接口与车况回读真实下发的字段，取不到的写「未上报」，不填占位假值。
+     */
+    private fun vehicleInfoSheet() {
+        val car=selected ?: return
+        overlay=showSheet("车辆信息") {body,dialog->
+            val vin=car.optString("vin").trim()
+            val plate=car.optString("licensenum").ifBlank {car.optString("licensePlate")}.ifBlank {snapshot.optString("licensePlate")}.trim()
+            val head=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+            val headTexts=ui.column()
+            ui.label(headTexts,carName(car),19f,ui.white,true)
+            ui.space(headTexts,3)
+            ui.label(headTexts,listOfNotNull(VehicleModel.variant(car)?.takeIf {it.isNotBlank()},plate.takeIf {it.isNotBlank()}).joinToString(" · ").ifBlank { "车辆信息以官方下发为准" },12f,ui.secondary)
+            ui.weighted(head,headTexts)
+            body.addView(head);ui.space(body,12)
+
+            fun infoRow(label: String,value: String,copyable: Boolean=false) {
+                val row=ui.row().apply {gravity=Gravity.CENTER_VERTICAL;setPadding(0,ui.dp(11),0,ui.dp(11))}
+                ui.weighted(row,ui.text(label,13f,ui.secondary))
+                val blank=value.isBlank() || value=="null"
+                row.addView(ui.text(if(blank) "未上报" else value,13.5f,if(blank) ui.secondary else ui.white,!blank))
+                if(copyable && !blank) {
+                    ui.gap(row,8)
+                    val copy=ui.text("复制",11.5f,ui.mint,true)
+                    row.addView(copy)
+                    ui.interactive(copy) {copyToClipboard(label,value)}
+                }
+                body.addView(row);ui.line(body,0)
+            }
+            infoRow("车架号",vin,true)
+            infoRow("车牌号",plate,true)
+            infoRow("车型",VehicleModel.resolve(car))
+            VehicleModel.series(car)?.takeIf {it.isNotBlank()}?.let {infoRow("车系",it)}
+            infoRow("能源类型",energyLabel(car))
+            infoRow("总里程",number("odometer").let {if(it=="—") "" else "$it km"})
+            infoRow("ICCID",snapshot.optString("iccid").trim(),true)
+            ui.space(body,14)
+
+            val maint=maintenanceStatus(car)
+            val maintRow=ui.row().apply {
+                background=ui.shape(Color.argb(20,Color.red(ui.orange),Color.green(ui.orange),Color.blue(ui.orange)),14)
+                setPadding(ui.dp(14),ui.dp(12),ui.dp(14),ui.dp(12));gravity=Gravity.CENTER_VERTICAL
+            }
+            maintRow.addView(ui.icon(R.drawable.ic_clock,18,ui.orange));ui.gap(maintRow,12)
+            val maintTexts=ui.column()
+            ui.label(maintTexts,if(maint?.due==true) "保养已到期" else "保养提醒",13.5f,ui.white,true)
+            ui.space(maintTexts,2)
+            ui.label(maintTexts,maintenanceSummary(car),11.5f,ui.secondary)
+            ui.weighted(maintRow,maintTexts)
+            maintRow.addView(ui.icon(R.drawable.ic_chevron,13,ui.secondary))
+            ui.interactive(maintRow) {dialog.dismiss();maintenanceDetailDialog(car)}
+            body.addView(maintRow);ui.space(body,12)
+            ui.label(body,"车架号与 ICCID 属于敏感信息，只在本机显示，复制后请谨慎分享。",11f,ui.secondary)
+        }
+    }
     private fun vehicleData() {
         val car=selected ?: return
         val platform=car.optString("platform");val keys=VehicleData.keys(car)
@@ -2299,6 +2363,15 @@ class MainActivity: Activity() {
         }
         overlay?.setOnDismissListener {if(!isDestroyed && !busy) render()}
     }
+    /**
+     * 空调控制弹层（版式对齐解析包）：状态卡 → 温度旋钮 → 温度磁贴 → 滑杆 → 温度胶囊 → 双按钮。
+     *
+     * 只做协议真正支持的指令：开关空调（AIR_ON / AIR_OFF）、整数摄氏度、运行时长。
+     * · 温度步进 1℃：协议 temperature 参数是整数，做 0.5℃ 会出现「界面变了、车没变」；
+     * · 前除霜：现有车控目录里没有对应指令，故不设该按钮（不做假控件）；
+     * · 空气净化：STSP 参数化指令，点击进入参数核对面板，非 STSP 车型如实置灰。
+     * 旋钮 / 滑杆 / 胶囊三个入口单向联动到同一份 target，下发后以车况回读为准。
+     */
     private fun climate() {
         if(VehicleExecution.isBusy) {Toast.makeText(this,"车控正在执行，请稍候",Toast.LENGTH_SHORT).show();return}
         if(!canControl()) return
@@ -2309,27 +2382,122 @@ class MainActivity: Activity() {
                 return@showSheet
             }
             var target=temperature;var duration=minutes
-            val display=ui.text("${target}°C",58f,ui.mint).apply {gravity=Gravity.CENTER;typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)};body.addView(display);ui.space(body,4)
-            ui.label(body,"目标温度",13f,ui.secondary).apply {gravity=Gravity.CENTER};ui.space(body,18)
-            val seek=SeekBar(this).apply {max=14;progress=target-16;progressTintList=ColorStateList.valueOf(ui.mint);thumbTintList=ColorStateList.valueOf(ui.mint);contentDescription="目标温度 16 至 30 摄氏度"}
-            seek.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {override fun onProgressChanged(s: SeekBar?,p: Int,user: Boolean) {target=p+16;display.text="${target}°C"};override fun onStartTrackingTouch(s: SeekBar?) {};override fun onStopTrackingTouch(s: SeekBar?) {}})
-            body.addView(seek);val bounds=ui.row();ui.weighted(bounds,ui.text("16°C",12f,ui.secondary));bounds.addView(ui.text("30°C",12f,ui.secondary));body.addView(bounds);ui.space(body,24)
-            val durationRow=ui.row();ui.weighted(durationRow,ui.text("运行时长",15f,ui.white,true))
-            val value=ui.text("${duration} 分钟",14f,ui.mint,true)
-            durationRow.addView(ui.iconButton(R.drawable.ic_minus,"减少 5 分钟") {duration=(duration-5).coerceAtLeast(5);value.text="${duration} 分钟"});ui.gap(durationRow,8);durationRow.addView(value);ui.gap(durationRow,8);durationRow.addView(ui.iconButton(R.drawable.ic_plus,"增加 5 分钟") {duration=(duration+5).coerceAtMost(if(provider=="zhiyun") 15 else 30);value.text="${duration} 分钟"});if(!stsp()) body.addView(durationRow) else ui.label(body,"STSP不设置运行时长，关闭需明确发送关闭空调指令。",14f,ui.orange)
-            ui.space(body,24)
-            if(stsp()) {
-                ui.label(body,"空调状态待确认，不根据未确认枚举切换方向。",14f,ui.secondary);ui.space(body,10)
-                body.addView(ui.action("开启空调",true) {dialog.dismiss();request(Action.AIR_ON,target,duration)});ui.space(body,8)
-                body.addView(ui.action("关闭空调") {dialog.dismiss();request(Action.AIR_OFF)})
-            } else {
-            val next=WidgetToggle.next("AIR",snapshot)
-            ui.label(body,"当前空调："+StatefulControl.state("AIR",snapshot),14f,ui.mint,true);ui.space(body,10)
-            body.addView(ui.action(next?.title ?: "刷新空调状态",true) {dialog.dismiss();requestToggle("AIR",target,duration)})
-            if(next==Action.AIR_OFF) {ui.space(body,8);body.addView(ui.action(if(stsp()) "应用新的温度" else "应用新的温度与时长",false) {dialog.dismiss();request(Action.AIR_ON,target,duration)})}
+            val airState=StatefulControl.state("AIR",snapshot)
+            val airOn=airState=="已开启"
+            val indoor=snapshot.optString("indoorTemp").ifBlank {snapshot.optString("inDoorTemp")}.takeIf {it.isNotBlank() && it!="null"}
+
+            // ── 状态卡
+            val stateCard=ui.row().apply {
+                background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14));gravity=Gravity.CENTER_VERTICAL
             }
-            ui.space(body,16)
-            ui.label(body,if(stsp()) "温度在最终成功回执后更新。不承诺自动关闭，请自行核实车辆。" else "温度与时长在车辆最终成功回执后更新。具体车型支持以回执为准。",12f,ui.secondary)
+            stateCard.addView(ui.icon(R.drawable.ic_fan,20,ui.mint));ui.gap(stateCard,12)
+            val stateTexts=ui.column()
+            ui.label(stateTexts,when(airState){"已开启"->"空调已开启";"已关闭"->"空调已关闭";else->"空调状态待确认"},15f,ui.white,true)
+            ui.space(stateTexts,3)
+            ui.label(stateTexts,if(indoor!=null) "车内温度 $indoor℃" else "车内温度未知 · 需车辆已启动",12f,ui.secondary)
+            ui.weighted(stateCard,stateTexts)
+            body.addView(stateCard);ui.space(body,14)
+
+            // ── 温度卡（大号数字 + 自绘圆环旋钮）
+            var syncUi: (Int)->Unit = {}
+            val tempCard=ui.column().apply {background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(16),ui.dp(12),ui.dp(16),ui.dp(12))}
+            val tempRow=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+            val tempCol=ui.column()
+            ui.label(tempCol,"设定温度",12f,ui.secondary);ui.space(tempCol,2)
+            val display=ui.text("$target",44f,ui.white,true).apply {typeface=Typeface.create("sans-serif-light",Typeface.BOLD)}
+            tempCol.addView(display)
+            ui.label(tempCol,"℃",12f,ui.secondary)
+            ui.weighted(tempRow,tempCol)
+            val dial=TemperatureDial(this).apply {
+                value=target;accent=ui.mint;trackColor=ui.border;textColor=ui.white;subColor=ui.secondary
+                onChanged={t->syncUi(t)}
+            }
+            tempRow.addView(dial,LinearLayout.LayoutParams(ui.dp(116),ui.dp(116)))
+            tempCard.addView(tempRow)
+            ui.space(tempCard,10)
+
+            // ── 温度磁贴：一键降温 / 一键升温 / 运行时长
+            val tiles=ui.row()
+            fun nudgeTile(label: String,sub: String,icon: Int,work: ()->Unit): View {
+                val cell=ui.column().apply {
+                    gravity=Gravity.CENTER;background=ui.shape(ui.card,12,ui.border)
+                    setPadding(0,ui.dp(10),0,ui.dp(10));contentDescription="$label，$sub"
+                }
+                cell.addView(ui.icon(icon,18,ui.mint))
+                ui.space(cell,5)
+                ui.label(cell,label,12f,ui.white,true).apply {gravity=Gravity.CENTER}
+                ui.space(cell,1)
+                ui.label(cell,sub,9.5f,ui.secondary).apply {gravity=Gravity.CENTER}
+                ui.interactive(cell,canControl(),work)
+                return cell
+            }
+            val durationNote=ui.text("运行时长 $duration 分钟（每次 ±5）",10.5f,ui.secondary)
+            ui.weighted(tiles,nudgeTile("一键降温","−1℃",R.drawable.ic_minus){syncUi((target-1).coerceAtLeast(16))});ui.gap(tiles,8)
+            ui.weighted(tiles,nudgeTile("一键升温","+1℃",R.drawable.ic_plus){syncUi((target+1).coerceAtMost(30))});ui.gap(tiles,8)
+            ui.weighted(tiles,nudgeTile("运行时长","±5 分钟",R.drawable.ic_clock){duration=if(duration>=30) 5 else duration+5;durationNote.text="运行时长 $duration 分钟（每次 ±5）"})
+            tempCard.addView(tiles)
+            ui.space(tempCard,8);tempCard.addView(durationNote)
+            body.addView(tempCard);ui.space(body,14)
+
+            // ── 温度滑杆
+            val seek=SeekBar(this).apply {
+                max=14;progress=target-16
+                progressTintList=ColorStateList.valueOf(ui.mint);thumbTintList=ColorStateList.valueOf(ui.mint)
+                contentDescription="设定温度 16 至 30 摄氏度"
+            }
+            seek.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?,p: Int,user: Boolean) {if(user) syncUi(p+16)}
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            body.addView(seek)
+            val bounds=ui.row();ui.weighted(bounds,ui.text("16℃",11f,ui.secondary));bounds.addView(ui.text("30℃",11f,ui.secondary))
+            body.addView(bounds);ui.space(body,12)
+
+            // ── 温度快捷胶囊
+            val presets=ui.row()
+            listOf(18,22,26).forEachIndexed {idx,t->
+                val on=t==target
+                val chip=ui.text("$t℃",12.5f,if(on) Color.WHITE else ui.white,on).apply {
+                    gravity=Gravity.CENTER;setPadding(0,ui.dp(11),0,ui.dp(11))
+                    background=ui.shape(if(on) ui.mint else ui.tileSurface,12,ui.border)
+                }
+                ui.interactive(chip,canControl()){syncUi(t)}
+                if(idx>0) ui.gap(presets,8)
+                ui.weighted(presets,chip)
+            }
+            body.addView(presets);ui.space(body,14)
+
+            // ── 空气净化（STSP 参数化指令，需先核对参数）
+            val purify=ui.row().apply {background=ui.shape(ui.tileSurface,16);setPadding(ui.dp(14),ui.dp(12),ui.dp(14),ui.dp(12));gravity=Gravity.CENTER_VERTICAL}
+            purify.addView(ui.icon(R.drawable.ic_wind,18,if(stsp()) ui.mint else ui.secondary));ui.gap(purify,12)
+            val purifyTexts=ui.column()
+            ui.label(purifyTexts,"空气净化",14f,ui.white,true)
+            ui.space(purifyTexts,2)
+            ui.label(purifyTexts,if(stsp()) "STSP 参数化指令，点击核对参数后下发" else "当前协议未开放空气净化指令",11.5f,ui.secondary)
+            ui.weighted(purify,purifyTexts)
+            purify.addView(ui.icon(R.drawable.ic_chevron,13,ui.secondary))
+            ui.interactive(purify,stsp()&&canControl()){dialog.dismiss();stspFeatures()}
+            body.addView(purify);ui.space(body,16)
+
+            // ── 底部双按钮：开/关空调 + 设为 N℃
+            val buttons=ui.row()
+            val toggleButton=ui.action(if(airOn) "关闭空调" else "开启空调",false,canControl()) {
+                dialog.dismiss();if(airOn) request(Action.AIR_OFF) else request(Action.AIR_ON,target,duration)
+            }
+            ui.weighted(buttons,toggleButton);ui.gap(buttons,10)
+            val applyButton=ui.action("设为 $target℃",true,canControl()) {dialog.dismiss();request(Action.AIR_ON,target,duration)}
+            ui.weighted(buttons,applyButton)
+            body.addView(buttons);ui.space(body,12)
+            ui.label(body,"指令会真的发给车辆，执行结果以车况回读为准。温度在最终成功回执后才算生效。",11.5f,ui.secondary)
+
+            // 三向联动：任一处改动都同步数字、滑杆、胶囊与「设为 N℃」
+            syncUi={t->
+                target=t.coerceIn(16,30)
+                display.text="$target"
+                if(seek.progress!=target-16) seek.progress=target-16
+                applyButton.text="设为 $target℃"
+            }
         }
     }
     private fun engineOptions() {
@@ -2530,6 +2698,7 @@ class MainActivity: Activity() {
             ui.label(body,"数据与诊断",12f,ui.secondary,true);ui.space(body,8)
             val data=ui.panel(0,ui.card,18)
             data.addView(ui.listRow("诊断模式与日志","本机保存 · 默认关闭 · 可开关脱敏",R.drawable.ic_info) {dialog?.dismiss();startActivity(Intent(this,DiagnosticActivity::class.java))});ui.line(data,52)
+            data.addView(ui.listRow("原始车况数据","逐项查看各接口返回的原始 JSON",R.drawable.ic_grid) {dialog?.dismiss();vehicleData()});ui.line(data,52)
             data.addView(ui.listRow("复制脱敏日志","导出当前诊断日志到剪贴板",R.drawable.ic_info) {dialog?.dismiss();Toast.makeText(this,ProfileExtras.copyRedactedLog(this),Toast.LENGTH_SHORT).show()});ui.line(data,52)
             data.addView(ui.listRow("导入 / 导出登录态",
                 if(provider=="chery") "备份会话 · 换机免重复登录" else "仅奇瑞汽车账号支持",
