@@ -39,6 +39,13 @@ git add . && git commit -m "说明" && git push
 - **最后一批改完**：推送后**不要等构建结果**，直接汇报；发布由 workflow 自动完成
 - CI 偶发失败先看日志区分：Maven Central `429` 是限流（重跑即可），`e: file:///…VehicleService.kt` 才是真编译错
 
+## 工作区文件约定（/workspace 根）
+- `chery-link/` 仓库本体；`chery-link.keystore`（+ `.b64`）签名文件，**不可删**
+- `notes/`：各需求点的 UI 规格笔记（`notes_*.md`），实现依据，按需查阅
+- `uploads/`：解析包原始 zip + 反编译源码，**接口证据来源，保留**（沙箱无 jadx/apktool，删了无法复核）
+- `app-release.apk`：最新安装包；`*.py`：发版/改名/上传密钥的运维脚本
+- 根目录**不要再堆 GitHub API 探测残留**（`r*.json`/`rel*.json`/`runs*.json`/`lg*.txt` 等），用完即删
+
 ## 应用内更新机制（定制后）
 - `AppUpdateProtocol` 直接读本仓库 GitHub Releases：`https://api.github.com/repos/zhiyu0215/chery-link/releases/latest`
 - 资产名必须是 `app-release.apk`；`browser_download_url` 需为 `github.com/zhiyu0215/chery-link/releases/download/...`
