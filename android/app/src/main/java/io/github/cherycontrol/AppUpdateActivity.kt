@@ -93,9 +93,15 @@ class AppUpdateActivity: Activity() {
     }
     private fun check() {
         if(working) return
-        verified?.delete(); verified=null; offer=null; status="正在检查更新…"
-        val build=ApkUpdateVerifier.build(packageManager.getPackageInfo(packageName,0))
-        job(UpdateStage.CHECK) { transfer -> offer=transfer.check(build); status=if(offer==null) "当前已是最新版本" else "发现新版本，可查看说明后下载" }
+        verified?.delete(); verified=null; offer=null; working=true; status="正在检查更新…"; render()
+        // 走 UpdateDiscovery 的共享检查：失败原因会保留，首页横幅与「我的」行同步刷新
+        UpdateDiscovery.retry(applicationContext) {
+            if(isDestroyed || isFinishing) return@retry
+            working=false
+            offer=UpdateDiscovery.offer
+            status=if(offer!=null) "发现新版本，可查看说明后下载" else UpdateDiscovery.lastFailure ?: "当前已是最新版本"
+            render()
+        }
     }
     private fun download() {
         val selected=offer ?: return

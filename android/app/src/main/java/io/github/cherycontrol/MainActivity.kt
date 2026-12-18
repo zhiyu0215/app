@@ -1268,21 +1268,28 @@ class MainActivity: Activity() {
         statusLine(statuses,"车辆安全",if(alertCount==0) "全部正常，状态安全" else "有 $alertCount 项需要关注",if(alertCount==0)"正常" else "$alertCount 项",alertCount==0,R.drawable.ic_lock)
         dock.addView(statuses);ui.space(dock,12)
 
-        // ── 区块 7：操作记录（本会话真实下发的指令，不伪造历史记录）
+        // ── 区块 7：操作日志（本会话真实下发的指令，不伪造历史记录；完整列表在弹层）
         val records=vCard()
-        sectionHead(records,"操作记录") {head-> ui.label(head,if(recentOps.isEmpty()) "暂无" else "近 ${recentOps.size} 条",11f,VStyle.faint(ui))}
+        sectionHead(records,"操作日志") {head->
+            val more=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+            ui.label(more,if(recentOps.isEmpty()) "暂无" else "全部 ${recentOps.size} 条",11f,VStyle.faint(ui))
+            ui.gap(more,1)
+            more.addView(ui.icon(R.drawable.ic_chevron,11,VStyle.faint(ui)))
+            ui.interactive(more) {opsSheet()}
+            head.addView(more)
+        }
         ui.space(records,10)
         if(recentOps.isEmpty()) {
             val empty=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
             empty.addView(ui.icon(R.drawable.ic_clock,16,VStyle.faint(ui)))
             ui.gap(empty,10)
             val texts=ui.column()
-            ui.label(texts,"暂没有操作记录",12.5f,VStyle.sub(ui),true)
+            ui.label(texts,"还没有操作记录",12.5f,VStyle.sub(ui),true)
             ui.space(texts,2)
             ui.label(texts,"车控操作会显示在这里",11f,VStyle.faint(ui))
             ui.weighted(empty,texts)
             records.addView(empty)
-        } else recentOps.forEach {item->
+        } else recentOps.take(3).forEach {item->
             val line=ui.row().apply {gravity=Gravity.CENTER_VERTICAL;setPadding(0,ui.dp(5),0,ui.dp(5))}
             line.addView(ui.icon(R.drawable.ic_check,13,VStyle.green(ui)))
             ui.gap(line,8)
@@ -1593,11 +1600,34 @@ class MainActivity: Activity() {
         d.show()
     }
     private fun vehicleTyreReadings(protocol: String)=runCatching {TyreReading.from(snapshot,protocol)}.getOrDefault(TyreReading.from(JSONObject(),protocol))
-    /** 记录一次真实下发的车控指令，供首页「操作记录」卡片展示。 */
+    /** 记录一次真实下发的车控指令，供首页「操作日志」卡片与弹层展示。 */
     private fun recordOp(title: String) {
-        val stamp=java.text.SimpleDateFormat("HH:mm",java.util.Locale.CHINA).format(java.util.Date())
+        val stamp=java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA).format(java.util.Date())
         recentOps.add(0,"$title · $stamp")
-        while(recentOps.size>3) recentOps.removeAt(recentOps.size-1)
+        while(recentOps.size>50) recentOps.removeAt(recentOps.size-1)
+    }
+    /** 操作日志弹层：解析包「最近操作」子页面，只列本会话真实下发的指令。 */
+    private fun opsSheet() {
+        ui.sheet(this,"操作日志") {body,_->
+            if(recentOps.isEmpty()) {
+                ui.space(body,18)
+                ui.label(body,"还没有操作记录",15f,VStyle.sub(ui),true)
+                ui.space(body,6)
+                ui.label(body,"车控操作会显示在这里",12f,VStyle.faint(ui))
+                ui.space(body,18)
+            } else {
+                ui.label(body,"本会话共 ${recentOps.size} 条，仅保存在本机",11.5f,VStyle.sub(ui))
+                ui.space(body,12)
+                recentOps.forEach {item->
+                    val line=ui.row().apply {gravity=Gravity.CENTER_VERTICAL;setPadding(0,ui.dp(8),0,ui.dp(8))}
+                    line.addView(ui.icon(R.drawable.ic_check,13,VStyle.green(ui)))
+                    ui.gap(line,8)
+                    ui.weighted(line,ui.text(item,12.5f,VStyle.text(ui)))
+                    body.addView(line)
+                    body.addView(View(this).apply {background=ui.shape(VStyle.line(ui),1)},LinearLayout.LayoutParams(-1,1))
+                }
+            }
+        }
     }
     /** 底部「防盗提醒」行副标题：当前开启了几项。 */
     private fun alertSummary(): String {
@@ -1934,7 +1964,7 @@ class MainActivity: Activity() {
             "provider"->entry("车辆服务",VehicleProviders.title(provider)) {chooseProvider()}
             "alias"->entry("车辆别名",carName(car)) {renameVehicle()}
             "sticker_settings"->entry("车辆贴纸","导入或恢复车辆图片") {startActivity(Intent(this,VehicleStickerActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("provider",provider).putExtra("name",carName(car)))}
-            "updates"->entry("版本与更新","更新内容与下载安装",R.drawable.ic_download) {openUpdates()}
+            "updates"->entry("版本与更新",updateSubtitle(),R.drawable.ic_download) {openUpdates()}
             "theme"->entry("主题与显示","主题色与胎压单位",R.drawable.ic_info) {startActivity(Intent(this,ThemeSettingsActivity::class.java))}
             "sponsor"->entry("赞助我","完全自愿") {startActivity(Intent(this,AuthorSponsorActivity::class.java))}
             "guide"->entry("操作引导","车控与组件使用说明",R.drawable.ic_info) {startActivity(Intent(this,ControlGuideActivity::class.java).putExtra("stsp",stsp()))}
@@ -2693,6 +2723,61 @@ class MainActivity: Activity() {
         startActivity(Intent(this,VehicleMapActivity::class.java).putExtra("vin",car.getString("vin")).putExtra("provider",provider).putExtra("name",carName(car)).putExtra("preview",preview))
     }
     private fun openUpdates() {startActivity(Intent(this,AppUpdateActivity::class.java))}
+    /** 「版本与更新」副标题：如实反映后台检查结果（有新版本 / 上次检查失败 / 已是最新）。 */
+    private fun updateSubtitle(): String {
+        UpdateDiscovery.offer?.let {return "发现新版本 ${it.version} · 点按查看"}
+        UpdateDiscovery.lastFailure?.let {return "上次检查失败：$it"}
+        if(UpdateDiscovery.checkedOnce) return "当前已是最新版本"
+        return "更新内容与下载安装"
+    }
+    /** 「账号资料」副标题：服务通道 + 登录态。 */
+    private fun accountSubtitle(): String {
+        if(preview) return "本地演示 · 不联网"
+        return VehicleProviders.title(provider)+" · "+(if(loggedIn) "已登录" else "需重新登录")
+    }
+    private fun accountDialog() {
+        val installed=packageManager.getPackageInfo(packageName,0)
+        ui.sheet(this,"账号资料") {body,dialog->
+            fun info(title: String,value: String) {
+                val row=ui.row().apply {gravity=Gravity.CENTER_VERTICAL;setPadding(0,ui.dp(11),0,ui.dp(11))}
+                ui.weighted(row,ui.text(title,13.5f,VStyle.sub(ui)))
+                row.addView(ui.text(value,13.5f,VStyle.text(ui),true))
+                body.addView(row)
+                body.addView(View(this).apply {background=ui.shape(VStyle.line(ui),1)},LinearLayout.LayoutParams(-1,1))
+            }
+            info("服务通道",if(preview) "本地演示" else VehicleProviders.title(provider))
+            info("登录状态",if(loggedIn) "已登录 · 会话保存在本机" else "未登录")
+            info("绑定车辆","${cars.size} 台")
+            info("本机账号标识",if(preview) "—" else runCatching {service.accountTag().take(12)}.getOrDefault("—"))
+            info("客户端","Android ${installed.versionName}")
+            ui.space(body,14)
+            ui.label(body,"密码只在登录时提交给官方服务器，本机不保存明文；会话可导出备份。",11.5f,VStyle.sub(ui))
+            ui.space(body,14)
+            body.addView(ui.action("会话备份 · 导出 / 导入",false,provider=="chery") {
+                dialog.dismiss()
+                ProfileExtras.sessionDialog(this,ui,provider,onRestored={task("正在恢复会话…",{loggedIn=service.restore();selected=null;cars=emptyList();snapshot=JSONObject();refreshSelected()})})
+            })
+        }
+    }
+    private fun disclaimerDialog() {
+        ui.sheet(this,"免责声明") {body,_->
+            ui.label(body,"v1 · 独立非官方客户端",11.5f,VStyle.sub(ui))
+            ui.space(body,12)
+            listOf(
+                "本应用为第三方非官方客户端，与奇瑞汽车及相关公司无隶属、授权或合作关系。",
+                "所有车控指令通过官方开放接口下发，执行结果以车辆实际状态为准；因网络、车辆状态或账号权限导致的失败，本应用不承担责任。",
+                "账号会话仅保存在本机，可随时清除或导出备份，请勿在非本人设备上登录。",
+                "使用本应用产生的一切后果（含违反官方协议的风险）由使用者自行承担。"
+            ).forEachIndexed {idx,text->
+                val row=ui.row()
+                ui.label(row,"${idx+1}.",12.5f,VStyle.sub(ui))
+                ui.gap(row,6)
+                ui.weighted(row,ui.text(text,12.5f,VStyle.text(ui)).apply {setLineSpacing(0f,1.25f)})
+                body.addView(row)
+                ui.space(body,10)
+            }
+        }
+    }
     private fun settings() {
         overlay=showSheet("设置与账号") {body,dialog ->
             profileContent(body,dialog)
@@ -2737,6 +2822,10 @@ class MainActivity: Activity() {
             }
             me.addView(meStats)
             body.addView(me);ui.space(body,18)
+            // 解析包「我的」页首组：账号资料（点击进子页面）
+            val accountGroup=ui.panel(0,ui.card,16)
+            accountGroup.addView(ui.listRow("账号资料",accountSubtitle(),R.drawable.ic_person,!busy) {dialog?.dismiss();accountDialog()})
+            body.addView(accountGroup);ui.space(body,18)
             val appearance=ui.panel(16)
             ui.label(appearance,"外观主题",15f,ui.white,true);ui.space(appearance,12)
             val themes=ui.row().apply {background=ui.shape(ui.tileSurface,12,ui.border);setPadding(ui.dp(4),ui.dp(4),ui.dp(4),ui.dp(4))}
@@ -2836,18 +2925,22 @@ class MainActivity: Activity() {
             desk.addView(ui.listRow("桌面快捷操作","长按 App 图标 · 自定义操作菜单",R.drawable.ic_car) {dialog?.dismiss();startActivity(Intent(this,HomeQuickActionsSettingsActivity::class.java).putExtra("preview",preview))});body.addView(desk);ui.space(body,22)
             ui.label(body,"数据与诊断",12f,ui.secondary,true);ui.space(body,8)
             val data=ui.panel(0,ui.card,18)
-            data.addView(ui.listRow("诊断模式与日志","本机保存 · 默认关闭 · 可开关脱敏",R.drawable.ic_info) {dialog?.dismiss();startActivity(Intent(this,DiagnosticActivity::class.java))});ui.line(data,52)
+            data.addView(ui.listRow("诊断模式与日志",runCatching {DiagnosticLog.current?.status()}.getOrNull() ?: "本机保存 · 默认关闭 · 可开关脱敏",R.drawable.ic_info) {dialog?.dismiss();startActivity(Intent(this,DiagnosticActivity::class.java))});ui.line(data,52)
             data.addView(ui.listRow("原始车况数据","逐项查看各接口返回的原始 JSON",R.drawable.ic_grid) {dialog?.dismiss();vehicleData()});ui.line(data,52)
             data.addView(ui.listRow("复制脱敏日志","导出当前诊断日志到剪贴板",R.drawable.ic_info) {dialog?.dismiss();Toast.makeText(this,ProfileExtras.copyRedactedLog(this),Toast.LENGTH_SHORT).show()});ui.line(data,52)
-            data.addView(ui.listRow("导入 / 导出登录态",
-                if(provider=="chery") "备份会话 · 换机免重复登录" else "仅奇瑞汽车账号支持",
+            data.addView(ui.listRow("会话备份",
+                if(provider=="chery") "导出 / 导入 · 换机免重复登录" else "仅奇瑞汽车账号支持",
                 R.drawable.ic_info,provider=="chery") {dialog?.dismiss();ProfileExtras.sessionDialog(this,ui,provider,onRestored={task("正在恢复会话…",{loggedIn=service.restore();selected=null;cars=emptyList();snapshot=JSONObject();refreshSelected()})})})
             body.addView(data);ui.space(body,22)
+            ui.label(body,"免责声明",12f,ui.secondary,true);ui.space(body,8)
+            val legal=ui.panel(0,ui.card,18)
+            legal.addView(ui.listRow("免责声明","v1 · 非官方客户端，使用风险自担",R.drawable.ic_info) {dialog?.dismiss();disclaimerDialog()})
+            body.addView(legal);ui.space(body,22)
             ui.label(body,"关于",12f,ui.secondary,true);ui.space(body,8)
             val installed=packageManager.getPackageInfo(packageName,0)
             val about=ui.panel(0,ui.card,18)
-            about.addView(ui.listRow("版本与更新","Android ${installed.versionName}",R.drawable.ic_download) {dialog?.dismiss();openUpdates()});ui.line(about,52)
-            about.addView(ui.listRow("关于本应用","独立非官方客户端 · 数据只在本机",R.drawable.ic_info) {dialog?.dismiss();ProfileExtras.aboutDialog(this,ui,installed.versionName.orEmpty(),if(android.os.Build.VERSION.SDK_INT>=28) installed.longVersionCode else installed.versionCode.toLong())});body.addView(about);ui.space(body,22)
+            about.addView(ui.listRow("版本与更新","Android ${installed.versionName} · ${updateSubtitle()}",R.drawable.ic_download) {dialog?.dismiss();openUpdates()});ui.line(about,52)
+            about.addView(ui.listRow("关于本应用",if(UpdateDiscovery.offer!=null) "独立非官方客户端 · 有新版" else "独立非官方客户端 · 数据只在本机",R.drawable.ic_info) {dialog?.dismiss();ProfileExtras.aboutDialog(this,ui,installed.versionName.orEmpty(),if(android.os.Build.VERSION.SDK_INT>=28) installed.longVersionCode else installed.versionCode.toLong())});body.addView(about);ui.space(body,22)
             body.addView(ui.action(if(preview) "退出演示" else "退出登录") {
                 dialog?.dismiss();confirm("退出登录？","待确认指令会安全保留，重新登录后可继续查询。","退出登录") {
                     if(preview) {loggedIn=false;notice="";render(false)} else task("正在退出…",{service.logout();runCatching {garageCache.clear(provider)};loggedIn=false;selected=null;cars=emptyList();snapshot=JSONObject();notice="已退出登录，未确认指令已保留";noticeKind="info"})
