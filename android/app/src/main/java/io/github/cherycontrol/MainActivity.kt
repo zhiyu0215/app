@@ -1930,7 +1930,7 @@ class MainActivity: Activity() {
             }
             infoRow("车架号",vin,true)
             infoRow("车牌号",plate,true)
-            infoRow("车型",VehicleModel.resolve(car))
+            infoRow("车型",VehicleModel.resolve(car) ?: "")
             VehicleModel.series(car)?.takeIf {it.isNotBlank()}?.let {infoRow("车系",it)}
             infoRow("能源类型",energyLabel(car))
             infoRow("总里程",number("odometer").let {if(it=="—") "" else "$it km"})
@@ -2409,7 +2409,7 @@ class MainActivity: Activity() {
             ui.label(tempCol,"℃",12f,ui.secondary)
             ui.weighted(tempRow,tempCol)
             val dial=TemperatureDial(this).apply {
-                value=target;accent=ui.mint;trackColor=ui.border;textColor=ui.white;subColor=ui.secondary
+                value=target;accent=ui.mint;trackColor=ui.border;valueColor=ui.white;unitColor=ui.secondary
                 onChanged={t->syncUi(t)}
             }
             tempRow.addView(dial,LinearLayout.LayoutParams(ui.dp(116),ui.dp(116)))

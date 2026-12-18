@@ -36,9 +36,13 @@ class TemperatureDial(context: Context) : View(context) {
         }
 
     var accent = 0xFF3B7BFF.toInt()
+        set(v) { field = v; arc.color = v; knob.color = v; invalidate() }
     var trackColor = 0xFFEDEFF3.toInt()
+        set(v) { field = v; track.color = v; invalidate() }
     var valueColor = 0xFF101114.toInt()
+        set(v) { field = v; valuePaint.color = v; invalidate() }
     var unitColor = 0xFF9AA0A6.toInt()
+        set(v) { field = v; unitPaint.color = v; invalidate() }
 
     private val stroke = dp(11f)
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = stroke; color = trackColor }
