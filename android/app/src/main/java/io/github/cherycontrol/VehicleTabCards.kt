@@ -32,11 +32,15 @@ object VehicleTabCards {
         layoutParams=LinearLayout.LayoutParams(ui.dp(6),ui.dp(6))
     }
 
-    /** 在线 / 离线小胶囊，参考 App 用圆点 + 文案。 */
-    fun statusPill(ui: UiKit,online: Boolean): TextView {
-        val tint=if(online) VStyle.green(ui) else VStyle.faint(ui)
-        val bg=if(online) VStyle.greenSoft(ui) else VStyle.sunken(ui)
-        return ui.text(if(online) "● 在线" else "● 离线",11f,tint,true).apply {
+    /**
+     * 车况新鲜度小胶囊。
+     * 文案由调用方给出（如「3 分钟前更新」），只有旧到 24 小时以上才传「离线」，
+     * 避免把数据旧误报成车辆断网。
+     */
+    fun statusPill(ui: UiKit,ok: Boolean,label: String): TextView {
+        val tint=if(ok) VStyle.green(ui) else VStyle.faint(ui)
+        val bg=if(ok) VStyle.greenSoft(ui) else VStyle.sunken(ui)
+        return ui.text("● $label",11f,tint,true).apply {
             background=ui.shape(bg,99)
             setPadding(ui.dp(9),ui.dp(4),ui.dp(9),ui.dp(4))
         }
@@ -53,7 +57,8 @@ object VehicleTabCards {
         plate: String,
         energyLabel: String,
         energyColor: Int,
-        online: Boolean,
+        statusOk: Boolean,
+        statusLabel: String,
         photo: Bitmap?,
         onPhoto: ()->Unit,
         onSwitch: ()->Unit
@@ -94,7 +99,7 @@ object VehicleTabCards {
         val tags=ui.row()
         tags.addView(dot(ui,energyColor));ui.gap(tags,6)
         ui.label(tags,energyLabel.ifBlank {"车型未上报"},12f,VStyle.sub(ui));ui.gap(tags,10)
-        tags.addView(statusPill(ui,online))
+        tags.addView(statusPill(ui,statusOk,statusLabel))
         info.addView(tags)
         ui.weighted(top,info)
         card.addView(top)

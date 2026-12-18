@@ -69,6 +69,8 @@ class MainActivity: Activity() {
     private var overlay: Dialog?=null
     private var refreshQueued=false
     private var refreshing=false
+    /** 后台刷新 / 同步进行中：不锁界面，只用于阻止重复触发（busy 只留给真实车控指令）。 */
+    private var syncing=false
     private var lastRefreshAt=0L
     /** 从后台回到前台时，距上次车况刷新超过该间隔（10 分钟）才静默刷新一次；不再定时刷新。 */
     private val resumeRefreshInterval=10*60*1000L
@@ -159,7 +161,7 @@ class MainActivity: Activity() {
                     garage?.let(::showGarage)
                     initialAccount=account
                     initialSync=true
-                    task(if(snapshot.length()>0) "上次车况 · 正在更新" else "正在同步车辆…",{loadCars()})
+                    quietTask(if(snapshot.length()>0) "上次车况 · 正在更新" else "正在同步车辆…",{loadCars()})
                 } else {
                     failure?.let {notice=VehicleService.message(it);noticeKind="error"}
                     render(false)
@@ -226,6 +228,40 @@ class MainActivity: Activity() {
                 render()
                 if(failure==null) done()
                 if(refreshQueued && !refreshing) {refreshQueued=false;requestRefresh()}
+            }
+        })
+    }
+    /**
+     * 后台刷新 / 同步：**不置 busy**，因此整页保持可操作（不置灰、不禁用车控、不挡滚动），
+     * 只在顶部通知条显示进行中的文案。busy 从此只服务于真实车控指令防连点。
+     * 与 task() 的区别：完成时不重置 busy / activeAction / sceneRunning，避免打断
+     * 用户在此期间下发的车控指令。
+     */
+    private fun quietTask(title: String,work: ()->Unit) {
+        if(syncing) {refreshQueued=true;return}
+        syncing=true;refreshing=true;operationTitle=title;render()
+        var failure: Exception?=null
+        VehicleExecution.execute({
+            try {work()} catch(e: Exception) {
+                failure=e
+                if(e is SessionExpiredException) runCatching {garageCache.clear(provider)}
+            }
+            runCatching {VehicleWidgetProvider.renderAll(this)}
+            if(::service.isInitialized && !preview) runCatching {HomeQuickActions(this).synchronize(provider,cars,service,loggedIn)}
+        },{
+            runOnUiThread {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                syncing=false;refreshing=false;initialSync=false;initialAccount=null
+                lastRefreshAt=android.os.SystemClock.elapsedRealtime()
+                refreshQueued=false
+                val error=failure
+                if(error==null) {
+                    if(noticeKind=="error") {notice="";noticeKind="info"}
+                } else {
+                    if(error is SessionExpiredException) {loggedIn=false;cars=emptyList();selected=null;snapshot=JSONObject();climateByVIN.clear()}
+                    else {notice=VehicleService.message(error);noticeKind=if(pending()!=null) "pending" else "error"}
+                }
+                render()
             }
         })
     }
@@ -333,16 +369,17 @@ class MainActivity: Activity() {
         if(android.os.SystemClock.elapsedRealtime()-lastRefreshAt<700) return
         refresh(false)
     }
+    /**
+     * 刷新车况。手动刷新同样走后台静默通路：不置 busy，页面全程可滚动可车控。
+     * 旧版走 task() 会把整页 alpha 压到 0.42 并禁用全部可点项，等于把用户锁在加载态。
+     */
     private fun refresh(manual: Boolean=true) {
-        if(!supported() || busy) return
+        if(!supported()) return
         if(preview) {snapshot=previewState();render();return}
         if(!manual) {silentRefresh();return}
-        refreshing=true
-        task("正在刷新车况…",{
-            try {
-                if(needsVehicleList) {notice="";loadCars()} else refreshSelected()
-            }
-            finally {lastRefreshAt=android.os.SystemClock.elapsedRealtime();refreshing=false;refreshQueued=false}
+        if(syncing) return
+        quietTask("正在刷新车况…",{
+            if(needsVehicleList) {notice="";loadCars()} else refreshSelected()
         })
     }
     /**
@@ -350,7 +387,7 @@ class MainActivity: Activity() {
      * 只用于「首次进入」与「后台离开超过 10 分钟回来」两种场景。
      */
     private fun silentRefresh() {
-        if(!ready || !loggedIn || preview || busy || refreshing || silentRefreshing || needsVehicleList) return
+        if(!ready || !loggedIn || preview || busy || syncing || silentRefreshing || needsVehicleList) return
         if(!supported() || !::service.isInitialized) return
         silentRefreshing=true
         var failure: Throwable?=null
@@ -375,7 +412,7 @@ class MainActivity: Activity() {
     }
     private fun render(preserveScroll: Boolean=true) {
         val y=if(preserveScroll && ::scroll.isInitialized) scroll.scrollY else 0
-        scroll=RefreshScrollView(this).apply {canRefresh={loggedIn && studioTab!="profile" && !busy && supported()};onRefresh={refresh()};setBackgroundColor(ui.bg);isFillViewport=true;clipToPadding=true;overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS}
+        scroll=RefreshScrollView(this).apply {canRefresh={loggedIn && studioTab!="profile" && !busy && !syncing && supported()};onRefresh={refresh()};setBackgroundColor(ui.bg);isFillViewport=true;clipToPadding=true;overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS}
         paintHomeBackground(ui.bg,ui.white)
         root=ui.column().apply {setPadding(ui.dp(18),ui.dp(12),ui.dp(18),ui.dp(24));layoutTransition=null}
         scroll.addView(root)
@@ -419,13 +456,14 @@ class MainActivity: Activity() {
         root.addView(row,0)
     }
     private fun noticeView(parent: LinearLayout) {
-        if(notice.isBlank() && !busy) return
+        val progress=busy || syncing
+        if(notice.isBlank() && !progress) return
         val color=when(noticeKind) {"error"->ui.red;"pending"->ui.orange;else->ui.mint}
         val panel=ui.panel(14,Color.argb(20,Color.red(color),Color.green(color),Color.blue(color)),16).apply {tag="home-status"}
         val row=ui.row()
-        if(busy) row.addView(ProgressBar(this).apply {indeterminateTintList=ColorStateList.valueOf(ui.mint)},LinearLayout.LayoutParams(ui.dp(20),ui.dp(20)))
+        if(progress) row.addView(ProgressBar(this).apply {indeterminateTintList=ColorStateList.valueOf(ui.mint)},LinearLayout.LayoutParams(ui.dp(20),ui.dp(20)))
         else row.addView(ui.icon(if(noticeKind=="error") R.drawable.ic_error else R.drawable.ic_check,20,color))
-        ui.gap(row,10);ui.weighted(row,ui.text(if(busy) operationTitle else notice,13f,color));panel.addView(row)
+        ui.gap(row,10);ui.weighted(row,ui.text(if(progress) operationTitle else notice,13f,color));panel.addView(row)
         if(busy && sceneRunning) {
             ui.space(panel,10)
             panel.addView(ui.action(if(sceneCancelled) "正在停止后续步骤" else "停止组合",false,!sceneCancelled) {sceneCancelled=true;render()})
@@ -1088,8 +1126,17 @@ class MainActivity: Activity() {
         val car=selected ?: run {emptyGarage();return}
         val protocol=mapOf("0" to "ntsp","1" to "dtsp","2" to "stsp","qq" to "qq","zhiyun" to "zhiyun0300")[car.optString("platform")] ?: "ntsp"
         val plate=car.optString("licensenum").ifBlank {car.optString("licensePlate")}.ifBlank {snapshot.optString("licensePlate")}.trim()
-        val stale=VehicleDataAge.notice(snapshot.optString("time"),snapshot.optString("systemDatetime"))!=null
-        val online=!stale && snapshot.length()>0
+        // 车况新鲜度：如实说「几分钟前更新」，只有超过 24 小时才标「离线」。
+        // 注意这**不是**车辆 TBOX 的真实在线状态——官方接口并没有下发该字段，
+        // 旧版用 5 分钟阈值判定「在线/离线」，会把正常休眠的车误报成离线。
+        val collected=snapshot.optString("time");val serverTime=snapshot.optString("systemDatetime")
+        val offline=VehicleDataAge.offline(collected,serverTime)
+        val statusOk=snapshot.length()>0 && !offline
+        val statusLabel=when {
+            snapshot.length()==0 -> "未上报"
+            offline -> "离线"
+            else -> VehicleDataAge.freshness(collected,serverTime) ?: "已上报"
+        }
 
         // ── 顶部标题区
         val head=ui.row()
@@ -1105,7 +1152,7 @@ class MainActivity: Activity() {
         // ── 车辆照片卡（参考 App 版式：照片 + 更换照片 + 车名 / 车型 / 能源 / 在线）
         val photo=runCatching {VehiclePhotoStore.load(this,car.getString("vin"))}.getOrNull()
         root.addView(VehicleTabCards.hero(ui,carName(car),VehicleModel.variant(car),
-            plate,energyLabel(car),energyColor(car),online,photo,
+            plate,energyLabel(car),energyColor(car),statusOk,statusLabel,photo,
             onPhoto={pickVehiclePhoto(car.getString("vin"))},onSwitch={chooseCar()}))
         ui.space(root,10)
 
@@ -1113,12 +1160,13 @@ class MainActivity: Activity() {
         val electric=VehiclePresentation.electric(car)
         val rangeValue=if(electric) VehiclePresentation.range(snapshot) else number("mileageSurplus")
         val batteryPct=VehiclePresentation.battery(snapshot).toIntOrNull() ?: -1
-        val energyStats=listOf(
-            "纯电续航" to VehiclePresentation.number(snapshot.opt("electricitymileageCltc")).let {if(it=="—") "—" else "$it km"},
-            "燃油" to VehiclePresentation.number(snapshot.opt("oilSurplus"),true).let {if(it=="—") it else "$it%"},
-            "平均油耗" to VehiclePresentation.averageFuel(snapshot).let {if(it=="—") it else "$it L"},
-            "总里程" to number("odometer").let {if(it=="—") it else "$it km"}
-        )
+        // 只有插混（既有电池又有油箱）才显示「纯电续航」；燃油车没有这一项，不要留空占位、不要显示「—」。
+        val energyStats=buildList {
+            if(VehiclePresentation.powertrain(car)=="hybrid") add("纯电续航" to VehiclePresentation.number(snapshot.opt("electricitymileageCltc")).let {if(it=="—") "—" else "$it km"})
+            add("燃油" to VehiclePresentation.number(snapshot.opt("oilSurplus"),true).let {if(it=="—") it else "$it%"})
+            add("平均油耗" to VehiclePresentation.averageFuel(snapshot).let {if(it=="—") it else "$it L"})
+            add("总里程" to number("odometer").let {if(it=="—") it else "$it km"})
+        }
         root.addView(VehicleTabCards.energy(ui,electric,"续航",rangeValue,batteryPct,energyStats))
         ui.space(root,10)
 
@@ -1135,9 +1183,9 @@ class MainActivity: Activity() {
         val quickEntries=mutableListOf(
             VehicleTabCards.QuickEntry("车辆信息","年款配置 · 车况与保养",R.drawable.ic_car,VStyle.blue(ui),VStyle.blueSoft(ui)) {vehicleData()},
             VehicleTabCards.QuickEntry("空调","设定 ${temperature}.0°C · ${StatefulControl.state("AIR",snapshot)}",R.drawable.ic_fan,0xFF0EA5E9.toInt(),if(ui.light) 0xFFE8F4FD.toInt() else 0xFF12293A.toInt(),canControl()) {climate()},
-            VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()},
-            VehicleTabCards.QuickEntry("总里程","累计 "+(number("odometer").let {if(it=="—") "未上报" else "$it km"}),R.drawable.ic_grid,VStyle.orange(ui),VStyle.orangeSoft(ui)) {mileageDialog(car)}
+            VehicleTabCards.QuickEntry("车辆定位",if(provider=="zhiyun") "当前服务暂不支持应用内定位" else "实时位置 · 寻车导航",R.drawable.ic_location,VStyle.green(ui),VStyle.greenSoft(ui),provider!="zhiyun") {location()}
         )
+        // 总里程已在上方续航卡内纯展示，这里不再给子入口（多一层跳转属于冗余层级）
         root.addView(VehicleTabCards.quickGrid(ui,quickEntries));ui.space(root,10)
 
         // ── 四轮胎压（可折叠）
@@ -1275,8 +1323,7 @@ class MainActivity: Activity() {
 
         // ── 底部功能入口
         val moreCard=ui.panel(0)
-        vRow(moreCard,R.drawable.ic_key_nearby,title="蓝牙钥匙",subtitle=if(provider!="chery") "仅奇瑞汽车账号支持" else BleKeyStatus.of(this,selected?.optString("vin")).run {title+" · "+detail}) {BleKeyStatus.open(this,selected,selected?.let {carName(it)} ?: "")}
-        ui.line(moreCard,52)
+        // 蓝牙钥匙入口统一在首页标题栏图标与数字钥匙页，车辆页不再重复一行
         vRow(moreCard,R.drawable.ic_lock,title="防盗提醒",subtitle=alertSummary()) {alertSettingsDialog()}
         ui.line(moreCard,52)
         vRow(moreCard,R.drawable.ic_car,title="保养履历",subtitle=maintenanceSummary(car)) {maintenanceDetailDialog(car)}
