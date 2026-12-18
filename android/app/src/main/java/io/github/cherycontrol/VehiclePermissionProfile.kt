@@ -62,8 +62,11 @@ data class VehiclePermissionProfile(
                 }
                 "0", "1" -> {
                     fun listed(id: String) = VehicleCapabilities.cheryPermissionListed(response as? JSONArray, id) != false
+                    fun anyListed(vararg ids: String) = ids.any { VehicleCapabilities.cheryPermissionListed(response as? JSONArray, it) == true }
+                    // 解析包 af2：天窗能力码为 20901(开) / 20902(翘起) / 20903(关)，任一存在即视为支持；
+                    // 旧通道偶尔只下发 3 位分组码 209，一并兼容（原实现只查 209，导致有窗车被判成「本车未开通」）
                     VehiclePermissionProfile(tailgateOpen = listed("20701"), tailgateClose = listed("20702"),
-                        sunroof = car.optString("platform") == "0" && listed("209"))
+                        sunroof = car.optString("platform") in setOf("0", "1") && (anyListed("20901", "20902", "20903") || listed("209")))
                 }
                 else -> VehiclePermissionProfile(tailgateOpen = false, tailgateClose = false, sunroof = false)
             }

@@ -306,6 +306,8 @@ class MainActivity: Activity() {
         runCatching {WidgetStore.cacheSnapshot(this,vin,fresh)}
         if(selected?.optString("vin")==vin) {
             snapshot=fresh
+            // 车辆自身已上报天窗状态 → 本车确有天窗（权限列表偶尔缺 209xx，用真实上报兜底）
+            if(!permissions.sunroof && listOf("sunroofStatus","sunroofState","skylightStatus","sunroofOperateState").any {fresh.has(it) && !fresh.isNull(it)}) permissions=permissions.copy(sunroof=true)
             saveOfflineCache()
             // 车况一到手就判定提醒并推送（同一条提醒有 1 小时冷却，不会刷屏）
             if(!preview) runCatching {VehicleAlertPoll.post(applicationContext,fresh,selected,vin)}
@@ -1136,7 +1138,7 @@ class MainActivity: Activity() {
             pill.addView(ui.text(tyrePillText,11f,if(pressures.isEmpty()) VStyle.faint(ui) else VStyle.green(ui),true))
             ui.gap(pill,2)
             pill.addView(ui.icon(R.drawable.ic_chevron,11,if(pressures.isEmpty()) VStyle.faint(ui) else VStyle.green(ui)))
-            ui.interactive(pill) {vehicleTyreOpen=true;studioTab="vehicle";render(false)}
+            ui.interactive(pill) {tyreSheet()}
             head.addView(pill)
         }
         ui.space(quick,10)
@@ -1145,19 +1147,79 @@ class MainActivity: Activity() {
         val engineNext=WidgetToggle.next("ENGINE",snapshot)
         val engineRunning=engineNext==Action.STOP
         val electricCar=VehiclePresentation.electric(car)
-        val quickRow1=ui.row()
-        ui.weighted(quickRow1,roundAction("车锁",when(lockNext){Action.UNLOCK->"已锁车";Action.LOCK->"未锁车";else->"状态未知"},R.drawable.ic_lock,VStyle.text(ui),canControl()&&(lockNext!=null||bleReady),bleReady){requestToggle("LOCK")})
-        ui.weighted(quickRow1,roundAction("解锁","点按解锁",R.drawable.ic_unlock,VStyle.text(ui),canControl()&&(lockNext!=null||bleReady),bleReady){request(Action.UNLOCK)})
-        ui.weighted(quickRow1,roundAction("寻车","鸣笛闪灯",R.drawable.ic_find,VStyle.text(ui),canControl()&&VehiclePresentation.allows(Action.FIND,car),bleReady){request(Action.FIND)})
-        ui.weighted(quickRow1,roundAction("车窗",windowState(),R.drawable.ic_window,VStyle.text(ui),canControl()&&VehiclePresentation.allows(Action.CLOSE,car),bleReady){request(Action.CLOSE)})
-        quick.addView(quickRow1);ui.space(quick,12)
-        val quickRow2=ui.row()
-        ui.weighted(quickRow2,roundAction("空调",if(airOn)"已开启" else "已关闭",R.drawable.ic_fan,0xFF0EA5E9.toInt(),canControl(),bleReady){if(stsp()) climate() else requestToggle("AIR")})
-        ui.weighted(quickRow2,roundAction("天窗",if(permissions.sunroof)"点按控制" else "本车未开通",R.drawable.ic_car,0xFF6366F1.toInt(),permissions.sunroof&&canControl(),bleReady){sunroof()})
-        ui.weighted(quickRow2,roundAction(permissions.tailgateTitle,if(permissions.hasTailgate)"尾门控制" else "本车未开通",R.drawable.ic_car,0xFFF59E0B.toInt(),permissions.hasTailgate&&canControl(),bleReady){tailgate()})
-        if(electricCar) ui.weighted(quickRow2,roundAction("远程启动","纯电车型不支持",R.drawable.ic_power,VStyle.faint(ui),false,false){})
-        else ui.weighted(quickRow2,roundAction("远程启动",if(engineRunning)"已启动" else "已熄火",R.drawable.ic_power,VStyle.text(ui),canControl(),bleReady){if(stsp()) engineOptions() else requestToggle("ENGINE")})
-        quick.addView(quickRow2)
+        // 解析包版式：一排 4 个、可横向滑动；末位「自定义」可增删（原文「每页 4 个 · 本车支持的功能才能添加」）
+        val cellWidth=((resources.displayMetrics.widthPixels-ui.dp(32)-ui.dp(56))/4).coerceAtLeast(ui.dp(70))
+        val strip=ui.row()
+        val configuredKeys=QuickControlStore.visible(this,car,permissions)
+        fun trunkOpenNow()=runCatching {VehicleClosures.readings(snapshot)}.getOrDefault(emptyList()).any {it.kind=="trunk" && it.state=="open"}
+        fun stateText(item: QuickControlCatalog.Item): String = when(item.key) {
+            "lock" -> when(lockNext){Action.UNLOCK->"已锁车";Action.LOCK->"未锁车";else->"状态未知"}
+            "lockOnly" -> "点按锁车"
+            "unlock" -> "点按解锁"
+            "flash" -> "鸣笛闪灯"
+            "window" -> windowState()
+            "windowOpen" -> "点按开窗"
+            "windowClose" -> "点按关窗"
+            "trunk" -> if(trunkOpenNow()) "尾门已开" else "尾门已关"
+            "trunkOpen" -> "点按打开"
+            "trunkClose" -> "点按关闭"
+            "defrost" -> "前挡除霜"
+            "engine" -> when(engineNext){Action.STOP->"已启动";Action.START->"已熄火";else->"状态未知"}
+            "engineStart" -> "点按启动"
+            else -> "点按熄火"
+        }
+        fun iconOf(item: QuickControlCatalog.Item)=when(item.key) {
+            "lock","lockOnly"->R.drawable.ic_lock;"unlock"->R.drawable.ic_unlock;"flash"->R.drawable.ic_find
+            "window","windowOpen","windowClose"->R.drawable.ic_window;"defrost"->R.drawable.ic_wind
+            "engine","engineStart","engineStop"->R.drawable.ic_power;else->R.drawable.ic_car
+        }
+        fun tap(item: QuickControlCatalog.Item) {
+            when(item.key) {
+                "lock" -> requestToggle("LOCK")
+                "unlock" -> request(Action.UNLOCK)
+                "lockOnly" -> request(Action.LOCK)
+                "flash" -> request(Action.FIND)
+                "window","windowOpen","windowClose" -> {
+                    val next=if(item.key=="window") WidgetToggle.next("WINDOW",snapshot) else item.actions.firstOrNull()
+                    if(next==null) {notice="车窗状态未知，请先刷新车况";noticeKind="info";render();return}
+                    request(next)
+                }
+                "trunk","trunkOpen","trunkClose" -> {
+                    val action=when(item.key) {"trunkOpen"->Action.TAIL_OPEN;"trunkClose"->Action.TAIL_CLOSE;else->if(trunkOpenNow()) Action.TAIL_CLOSE else Action.TAIL_OPEN}
+                    request(action)
+                }
+                "defrost" -> item.configured?.let {executeConfigured(it(car.optString("platform")))}
+                "engine" -> when {
+                    electricCar -> {notice="纯电车型不支持远程启动";noticeKind="info";render()}
+                    stsp() -> engineOptions()
+                    else -> requestToggle("ENGINE")
+                }
+                "engineStart" -> request(Action.START)
+                else -> request(Action.STOP)
+            }
+        }
+        for(key in configuredKeys) {
+            val item=QuickControlCatalog.item(key) ?: continue
+            strip.addView(roundAction(item.title,stateText(item),iconOf(item),VStyle.text(ui),canControl(),bleReady) {tap(item)},LinearLayout.LayoutParams(cellWidth,-2))
+        }
+        // 末位：自定义入口（解析包 jf3 的「自定义」磁贴）
+        val customCell=ui.column().apply {gravity=Gravity.CENTER}
+        val customDisc=FrameLayout(this).apply {
+            background=ui.shape(VStyle.sunken(ui),999,VStyle.line(ui))
+            addView(ui.icon(R.drawable.ic_grid,20,VStyle.sub(ui)),FrameLayout.LayoutParams(ui.dp(20),ui.dp(20),Gravity.CENTER))
+        }
+        customCell.addView(customDisc,LinearLayout.LayoutParams(ui.dp(52),ui.dp(52)))
+        ui.space(customCell,5)
+        ui.label(customCell,"自定义",12f,VStyle.text(ui),true).apply {gravity=Gravity.CENTER}
+        ui.space(customCell,2)
+        customCell.addView(ui.text("增删功能",10f,VStyle.sub(ui)).apply {gravity=Gravity.CENTER},LinearLayout.LayoutParams(-1,-2))
+        ui.interactive(customDisc,!busy) {quickControlEditor()}
+        strip.addView(customCell,LinearLayout.LayoutParams(cellWidth,-2))
+        quick.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled=false
+            clipToPadding=false
+            addView(strip)
+        })
         dock.addView(quick);ui.space(dock,12)
 
         // ── 区块 5：车辆功能（入口型磁贴 2×2）
@@ -2128,6 +2190,71 @@ class MainActivity: Activity() {
         tile.isLongClickable=true
     }
     private fun number(key: String): String {val raw=snapshot.optString(key);val n=raw.toDoubleOrNull();return if(n!=null && n.isFinite() && n>=0 && n<9e15) raw else "—"}
+    private fun quickControlEditor() {
+        val car=selected ?: return
+        val available=QuickControlCatalog.available(car,permissions).toSet()
+        val chosen=QuickControlStore.load(this).toMutableList()
+        ui.sheet(this,"自定义快捷控制") {body,dialog->
+            ui.label(body,"每页 4 个 · 本车支持的功能才能添加，最多 12 项",12f,VStyle.sub(ui))
+            ui.space(body,12)
+            QuickControlCatalog.all.forEach {item->
+                val row=ui.row().apply {gravity=Gravity.CENTER_VERTICAL;setPadding(0,ui.dp(10),0,ui.dp(10))}
+                val texts=ui.column()
+                ui.label(texts,item.title,15f,VStyle.text(ui),true)
+                ui.space(texts,3)
+                ui.label(texts,if(item.key in available) "本车支持" else "本车不支持",11.5f,VStyle.sub(ui))
+                ui.weighted(row,texts)
+                val check=CheckBox(this).apply {isChecked=item.key in chosen;isEnabled=item.key in available}
+                check.setOnCheckedChangeListener {_,v->
+                    if(v) {
+                        if(item.key in chosen) return@setOnCheckedChangeListener
+                        if(chosen.size>=12) {check.isChecked=false;Toast.makeText(this@MainActivity,"最多添加 12 项",Toast.LENGTH_SHORT).show();return@setOnCheckedChangeListener}
+                        chosen.add(item.key)
+                    } else chosen.remove(item.key)
+                }
+                row.addView(check)
+                body.addView(row)
+                body.addView(View(this).apply {background=ui.shape(VStyle.line(ui),1)},LinearLayout.LayoutParams(-1,1))
+            }
+            ui.space(body,18)
+            body.addView(ui.action("保存",true) {
+                QuickControlStore.save(this,chosen)
+                dialog.dismiss();render()
+            })
+            ui.space(body,8)
+            body.addView(ui.action("恢复默认 6 项",false) {
+                QuickControlStore.save(this,QuickControlCatalog.defaults)
+                dialog.dismiss();render()
+            })
+        }
+    }
+    private fun tyreSheet() {
+        val proto=mapOf("0" to "ntsp","1" to "dtsp","2" to "stsp","qq" to "qq","zhiyun" to "zhiyun0300")[selected?.optString("platform")] ?: "ntsp"
+        val readings=vehicleTyreReadings(proto)
+        ui.sheet(this,"胎压") {body,_->
+            ui.label(body,"四轮胎压与温度",12f,VStyle.sub(ui))
+            ui.space(body,14)
+            fun cell(reading: TyreReading?,title: String)=ui.panel(14).apply {
+                addView(ui.text(title,12f,VStyle.sub(ui)))
+                ui.space(this,6)
+                val value=reading?.pressureKPa
+                addView(ui.text(if(value==null) "未上报" else String.format(java.util.Locale.ROOT,"%.0f",value),24f,VStyle.text(ui),true))
+                ui.space(this,2)
+                addView(ui.text(if(value==null) "kPa" else "kPa · ${reading.temperatureText}",11f,VStyle.sub(ui)))
+            }
+            val indices=listOf("frontLeft" to "左前","frontRight" to "右前","backLeft" to "左后","backRight" to "右后")
+            listOf(indices.take(2),indices.drop(2)).forEach {pair->
+                val row=ui.row()
+                pair.forEachIndexed {index,(id,title)->
+                    if(index>0) ui.gap(row,10)
+                    ui.weighted(row,cell(readings.firstOrNull {it.id==id},title))
+                }
+                body.addView(row);ui.space(body,10)
+            }
+            ui.space(body,6)
+            ui.label(body,if(readings.any {it.hasData}) "数据来自车辆最近一次上报，单位 kPa（1 bar = 100 kPa）" else "本车暂未上报胎压数据",11.5f,VStyle.sub(ui))
+        }
+    }
     private fun windowState()=VehicleWindows.summary(snapshot) ?: "状态未知"
     /** 最近行程缓存：按 VIN 懒加载一次，失败静默（不打扰车控）。 */
     private var lastTrip: JSONObject?=null
