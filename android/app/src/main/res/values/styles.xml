@@ -1,10 +1,18 @@
 <resources>
+    <!--
+        解析包 Theme.Hajirui 的做法：状态栏与导航栏都用透明色，图标明暗运行时按背景切换，
+        窗口背景只做启动兜底。再加上关闭导航条对比蒙层，底部「小白条」下方才是页面自身背景。
+    -->
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#7CE8C6</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">#101312</item>
-        <item name="android:navigationBarColor">#101312</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowBackground">#101312</item>
     </style>
 </resources>

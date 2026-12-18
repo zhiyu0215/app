@@ -135,18 +135,68 @@ class UiKit(val context: Context) {
         interactive(this,enabled,click)
         contentDescription="$title，$subtitle"
     }
-    fun fitSystemBars(activity: Activity,view: View,transparentTop: Boolean=false) {
-        activity.window.statusBarColor=if(transparentTop) Color.TRANSPARENT else bg
-        activity.window.navigationBarColor=bg
-        val flags=android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        activity.window.decorView.systemUiVisibility=if(light)activity.window.decorView.systemUiVisibility or flags else activity.window.decorView.systemUiVisibility and flags.inv()
-        if(android.os.Build.VERSION.SDK_INT>=30) {
-            activity.window.setDecorFitsSystemWindows(false)
-            view.setOnApplyWindowInsetsListener {v,insets ->
-                val b=insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-                v.setPadding(b.left,b.top,b.right,b.bottom);insets
-            };view.requestApplyInsets()
+    /**
+     * 边到边，照解析包 `Theme.Hajirui` 的三条设置：状态栏和导航栏颜色都是透明、图标明暗跟随背景。
+     * 另外补齐解析包靠 androidx 做掉的两件事：
+     *  1. 关掉系统对比蒙层（`isNavigationBarContrastEnforced`），targetSdk 35 在 Android 15 上
+     *     默认会给导航条压一层灰黑蒙层，看起来就是底部一条不沉浸的色带；
+     *  2. `setDecorFitsSystemWindows(false)` 让内容一直画到屏幕边缘，再由 [padBarInsets] 给内容留白。
+     */
+    fun edgeToEdge(window: Window) {
+        window.statusBarColor=Color.TRANSPARENT
+        window.navigationBarColor=Color.TRANSPARENT
+        if(android.os.Build.VERSION.SDK_INT>=29) {
+            window.isStatusBarContrastEnforced=false
+            window.isNavigationBarContrastEnforced=false
         }
+        if(android.os.Build.VERSION.SDK_INT>=30) {
+            window.setDecorFitsSystemWindows(false)
+            val paint= {window.insetsController?.setSystemBarsAppearance(iconsAppearance(),ICON_APPEARANCE_MASK)}
+            paint()
+            if(window.insetsController==null) window.decorView.post {paint()}
+        } else window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or legacyIconsFlags()
+    }
+    /** 首页背景可能是深色车图也可能是浅色画布，图标明暗要跟着背景走。 */
+    fun setBarIcons(lightBackground: Boolean) {
+        barLightBackground=lightBackground
+        val activity=context as? Activity ?: return
+        if(android.os.Build.VERSION.SDK_INT>=30) activity.window.insetsController?.setSystemBarsAppearance(iconsAppearance(),ICON_APPEARANCE_MASK)
+        else activity.window.decorView.systemUiVisibility=(activity.window.decorView.systemUiVisibility and LEGACY_ICONS_MASK.inv()) or legacyIconsFlags()
+    }
+    private var barLightBackground: Boolean?=null
+    private fun iconsAppearance()=if(barLightBackground ?: light) ICON_APPEARANCE_MASK else 0
+    private fun legacyIconsFlags()=if(barLightBackground ?: light) LEGACY_ICONS_MASK else 0
+    /**
+     * 把系统栏尺寸变成内边距：背景照样铺到屏幕边缘（这才是「沉浸」），内容挪进安全区。
+     * top/bottom/horizontal 用来指明哪几边要留白——例如首页底部导航条自己留白，
+     * 就让外层布局铺满、只给导航条容器加底部内边距，导航条底色才会一直延伸到最后一行像素。
+     */
+    fun padBarInsets(view: View,padTop: Boolean=true,padBottom: Boolean=true,padHorizontal: Boolean=true,padIme: Boolean=false,extraBottom: Int=0) {
+        view.setOnApplyWindowInsetsListener {v,insets ->
+            var start=0;var topInset=0;var end=0;var bottomInset=0
+            if(android.os.Build.VERSION.SDK_INT>=30) {
+                val bars=insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                val navigation=insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+                val keyboard=if(padIme) insets.getInsets(android.view.WindowInsets.Type.ime()).bottom else 0
+                if(padHorizontal) {start=bars.left;end=bars.right}
+                if(padTop) topInset=bars.top
+                if(padBottom) bottomInset=maxOf(navigation,keyboard)+extraBottom
+            } else {
+                if(padHorizontal) {start=insets.systemWindowInsetLeft;end=insets.systemWindowInsetRight}
+                if(padTop) topInset=insets.systemWindowInsetTop
+                if(padBottom) bottomInset=insets.systemWindowInsetBottom+extraBottom
+            }
+            val base=insetBases.getOrPut(v) {intArrayOf(v.paddingLeft,v.paddingTop,v.paddingRight,v.paddingBottom)}
+            val l=base[0]+start;val t=base[1]+topInset;val r=base[2]+end;val b=base[3]+bottomInset
+            if(v.paddingLeft!=l || v.paddingTop!=t || v.paddingRight!=r || v.paddingBottom!=b) v.setPadding(l,t,r,b)
+            insets
+        }
+        view.requestApplyInsets()
+    }
+    /** 整块内容都要留白时的快捷方式（历史调用点用这个）。 */
+    fun fitSystemBars(activity: Activity,view: View,transparentTop: Boolean=false) {
+        edgeToEdge(activity.window)
+        padBarInsets(view)
     }
     fun sheet(activity: Activity,title: String,dismissible: Boolean=true,onDismiss: ()->Unit={},body: (LinearLayout,Dialog)->Unit): Dialog {
         val dialog=Dialog(activity)
@@ -182,21 +232,22 @@ class UiKit(val context: Context) {
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialog.show()
-        dialog.window?.setLayout(-1,-2)
-        // 底部沉浸：弹层贴底时要避开系统导航条（小白条），否则最下方一行会被挡住。
-        if(android.os.Build.VERSION.SDK_INT>=30) dialog.window?.let {window->
-            window.setDecorFitsSystemWindows(false)
-            shell.setOnApplyWindowInsetsListener {v,insets->
-                val bars=insets.getInsets(android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.ime())
-                v.setPadding(dp(20),dp(16),dp(20),bars.bottom+dp(20))
-                insets
-            }
-            shell.requestApplyInsets()
+        dialog.window?.let {window->
+            // 弹层也走边到边：导航条透明后底部圆角卡片直接压在系统栏上，只有内容内缩
+            edgeToEdge(window)
+            window.setLayout(-1,-2)
+            padBarInsets(shell,padBottom=true,padHorizontal=false)
         }
         shell.post {
             val cap=(activity.resources.displayMetrics.heightPixels*.87).toInt()
             if(shell.height>cap) scroll.layoutParams=scroll.layoutParams.apply {height=cap-header.height-dp(82)}
         }
         return dialog
+    }
+    private companion object {
+        /** 每个 View 首次收到的内边距，insets 只做增量，避免重复叠加。 */
+        val insetBases=java.util.WeakHashMap<View,IntArray>()
+        val ICON_APPEARANCE_MASK=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        val LEGACY_ICONS_MASK=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
 }

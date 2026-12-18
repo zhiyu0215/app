@@ -90,6 +90,10 @@ class MainActivity: Activity() {
     private var pendingSlider: io.github.cheryvehiclesdk.SliderSession?=null
     private var homeCanvas: HomeCanvas?=null
     private var studioTab="home"
+    /** 首页当前背景色（画布或车图底色），底部导航条与系统栏都要跟它同色，才算铺满。 */
+    private var homeBackdrop: Int?=null
+    /** 承载内容与底部导航条的外层容器，改背景色时一起刷。 */
+    private var chrome: LinearLayout?=null
     private var appearanceStamp=""
     private fun actionTitle(action: Action)=if(stsp() && action==Action.START) "启动发动机" else action.title
     private fun stsp()=selected?.let(VehiclePresentation::stsp)==true
@@ -105,8 +109,7 @@ class MainActivity: Activity() {
         restoredVIN=state?.getString("selectedVIN")
         deviceVerification=provider=="zhiyun" && state?.getBoolean("deviceVerification",false)==true
         phone=state?.getString("phone") ?: "";smsMode=state?.getBoolean("smsMode",true) ?: true
-        window.statusBarColor=ui.bg;window.navigationBarColor=ui.bg
-        if(android.os.Build.VERSION.SDK_INT>=30) window.setDecorFitsSystemWindows(false)
+        ui.edgeToEdge(window)
         if(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0 && intent.getBooleanExtra("widget_preview",false)) getSharedPreferences("widget_debug",MODE_PRIVATE).edit().putBoolean("enabled",true).commit()
         preview=applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0 && (intent.getBooleanExtra("preview",false)||intent.getBooleanExtra("preview_login",false))
         if(preview) {
@@ -421,16 +424,20 @@ class MainActivity: Activity() {
         root=ui.column().apply {setPadding(ui.dp(18),ui.dp(12),ui.dp(18),ui.dp(24));layoutTransition=null}
         scroll.addView(root)
         if(loggedIn) {
-            val shell=ui.column().apply {setBackgroundColor(ui.bg)}
-            shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));shell.addView(studioNavigation())
-            setContentView(shell);ui.fitSystemBars(this,shell)
-        } else setContentView(scroll)
-        if(!loggedIn && android.os.Build.VERSION.SDK_INT>=30) {
-            scroll.setOnApplyWindowInsetsListener {v,insets ->
-                val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);insets
-            }
-            scroll.requestApplyInsets()
+            val backdrop=homeBackdrop ?: ui.bg
+            val shell=ui.column().apply {setBackgroundColor(backdrop)}
+            chrome=shell
+            shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+            val navigation=studioNavigation()
+            // 导航条底色铺到屏幕最后一行像素，只让里面的图标文字避开「小白条」
+            ui.padBarInsets(navigation,padBottom=true,padHorizontal=false)
+            shell.addView(navigation)
+            setContentView(shell);ui.edgeToEdge(window)
+            // 内容区只避开状态栏与刘海，底部留给导航条自己留白
+            ui.padBarInsets(scroll,padTop=true,padBottom=false)
+        } else {
+            setContentView(scroll);ui.edgeToEdge(window)
+            ui.padBarInsets(scroll,padBottom=true,padIme=true)
         }
         if(!preview && ready && !busy && (!loggedIn || !needsVehicleList) && ::service.isInitialized) runCatching {
             val car=selected
@@ -604,15 +611,12 @@ class MainActivity: Activity() {
         d.setOnShowListener {d.getButton(-1).setOnClickListener {val vin=input.text.toString().trim();if(!Regex("[A-HJ-NPR-Z0-9]{17}").matches(vin)) input.error="请输入有效VIN" else {d.dismiss();task("正在核对QQ车辆…",{if(preview) {notice="演示模式不绑定真实车辆";return@task};service.bindAuthorizedVehicle(vin);restoredVIN=vin;loadCars()})}}};d.show()
     }
     private fun paintHomeBackground(color: Int,foreground: Int) {
-        scroll.setBackgroundColor(color);window.statusBarColor=color;window.navigationBarColor=color
+        // 背景色一律「铺满」：内容容器、外层容器同一色，系统栏透明后下面看到的就是这个颜色
+        homeBackdrop=color
+        scroll.setBackgroundColor(color)
+        chrome?.setBackgroundColor(color)
         val light=Color.red(color)*.299+Color.green(color)*.587+Color.blue(color)*.114>160
-        val decor=window.decorView
-        if(android.os.Build.VERSION.SDK_INT>=30) {
-            val mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            fun applyBars() {decor.windowInsetsController?.setSystemBarsAppearance(if(light)mask else 0,mask)}
-            applyBars();if(decor.windowInsetsController==null)decor.post {applyBars()}
-        }
-        else {val mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;window.decorView.systemUiVisibility=(window.decorView.systemUiVisibility and mask.inv()) or if(light) mask else 0}
+        ui.setBarIcons(light)
         if(::root.isInitialized) {
             ((root.findViewWithTag<View>("home-recovery") as? LinearLayout)?.getChildAt(0) as? TextView)?.setTextColor(foreground)
             if(light) {root.findViewWithTag<View>("home-status")?.background=ui.shape(ui.card);for(i in 0 until root.childCount) {val child=root.getChildAt(i);if(child is TextView && child.tag=="home-warning")child.setTextColor(0xFF874000.toInt())}}

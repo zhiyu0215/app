@@ -8,7 +8,7 @@ import android.widget.*
 class ThemeSettingsActivity: Activity() {
  private val ui by lazy {UiKit(this)}
  private val prefs by lazy {getSharedPreferences("appearance",MODE_PRIVATE)}
- override fun onCreate(state: Bundle?) {super.onCreate(state);window.statusBarColor=ui.bg;window.navigationBarColor=ui.bg;render()}
+ override fun onCreate(state: Bundle?) {super.onCreate(state);ui.edgeToEdge(window);render()}
  private fun render() {
   val body=ui.column().apply {setPadding(ui.dp(20),ui.dp(16),ui.dp(20),ui.dp(24))}
   val scroll=ScrollView(this).apply {setBackgroundColor(ui.bg);addView(body)};setContentView(scroll);ui.fitSystemBars(this,scroll)

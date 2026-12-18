@@ -128,6 +128,7 @@ git add . && git commit -m "说明" && git push
 - **操作日志**：`OperationLog.kt` 本机持久化（SharedPreferences + JSON），每页 10 条、上限 50 条、超出丢最早；卡片尾部固定「全部记录」，空态也不写「暂无」
 - **快捷控制**：一屏正好 4 格 —— 格宽在 `HorizontalScrollView.post` 里按实测宽度 /4 计算，不要改回固定估宽
 - **弹层底部沉浸**：`UiKit.sheet()` 在 API≥30 关闭 decor fits 并给 shell 加 `navigationBars` 底距，否则最后一行被小白条压住；子页面统一 `ui.fitSystemBars(this,view)`（`MessageCenterActivity` 已补）
+- **边到边（沉浸小白条）踩坑**：只把 `navigationBarColor` 设成页面色是不够的。解析包 `Theme.Hajirui` 的做法是**状态栏与导航栏颜色全透明** + 图标明暗跟随背景；再补两件 androidx 会代做的事：`isNavigationBarContrastEnforced=false`（targetSdk 35 在 Android 15 上默认给导航条压灰黑蒙层，就是那条不沉浸的色带）与 `setDecorFitsSystemWindows(false)`。统一入口：`UiKit.edgeToEdge(window)` + `UiKit.padBarInsets(view,padTop,padBottom,padHorizontal,padIme)`，后者按 insets 只加内边距，背景仍铺到屏幕边缘；新页面不要再手写 `systemBarColor` 或自定义 insets 监听。首页底部导航条由它自己吃底部 insets，外层 `chrome` 容器保持铺满
 - **我的页**：顺序照解析包 `rc3`（账号资料 / 会话备份 / 行程记录 / 诊断日志 / 主题·皮肤 / 车辆照片 / 桌面小组件 / 免责声明 / 关于 / 退出登录）+ `tq2`（敬请期待 / 赞赏 / 页脚）；准入码、准入答题、车控密码属其自家后端，**不移植**
 - **车辆信息弹层**：字段与顺序照解析包 `gx4`（保养提醒 / 车牌 / 车架号 / 车型 / 车型代码 / 通道 / T-Box SN / ICCID / 购车时间 / 上次保养 / 预计下次保养），空值写「—」
 

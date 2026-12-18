@@ -20,7 +20,7 @@ class ControlGuideActivity: Activity() {
   locked=state?.getBoolean("locked",true) ?: true;known=state?.getBoolean("known",false) ?: false
   air=state?.getBoolean("air",false) ?: false;armed=state?.getBoolean("armed",false) ?: false
   getSharedPreferences("control_guide",MODE_PRIVATE).edit().putBoolean("seen.v1",true).apply()
-  window.statusBarColor=ui.bg;window.navigationBarColor=ui.bg
+  ui.edgeToEdge(window)
   render()
  }
  override fun onSaveInstanceState(out: Bundle) {

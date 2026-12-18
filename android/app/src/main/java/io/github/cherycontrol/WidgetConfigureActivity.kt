@@ -32,11 +32,9 @@ class WidgetConfigureActivity: Activity() {
   super.onCreate(state);savedDraft=state;setResult(RESULT_CANCELED)
   widgetId=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1)
   val shell=ui.column().apply {setBackgroundColor(ui.bg)}
-  window.statusBarColor=android.graphics.Color.TRANSPARENT;window.navigationBarColor=android.graphics.Color.TRANSPARENT
+  ui.edgeToEdge(window)
   window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
   if(android.os.Build.VERSION.SDK_INT>=30) window.setDecorFitsSystemWindows(false)
-  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-  if(android.os.Build.VERSION.SDK_INT>=29) window.isNavigationBarContrastEnforced=false
   val toolbar=ui.row().apply {setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8))}
   toolbar.addView(ui.iconButton(R.drawable.ic_back,"返回") {onBackPressed()});ui.gap(toolbar,12)
   ui.weighted(toolbar,ui.text("编辑小组件",20f,ui.white,true));shell.addView(toolbar)

@@ -52,19 +52,9 @@ class VehicleMapActivity: Activity() {
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
   val root=ui.column().apply {setBackgroundColor(ui.bg)}
-  window.statusBarColor=android.graphics.Color.TRANSPARENT
-  window.navigationBarColor=android.graphics.Color.TRANSPARENT
-  if(android.os.Build.VERSION.SDK_INT>=30) window.setDecorFitsSystemWindows(false)
-  root.setOnApplyWindowInsetsListener {v,insets->
-   if(android.os.Build.VERSION.SDK_INT>=30) {
-    val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-    v.setPadding(bars.left,bars.top,bars.right,bars.bottom);WindowInsets.CONSUMED
-   } else {
-    var left=insets.stableInsetLeft;var top=insets.stableInsetTop;var right=insets.stableInsetRight;var bottom=insets.stableInsetBottom
-    if(android.os.Build.VERSION.SDK_INT>=28) insets.displayCutout?.let {left=maxOf(left,it.safeInsetLeft);top=maxOf(top,it.safeInsetTop);right=maxOf(right,it.safeInsetRight);bottom=maxOf(bottom,it.safeInsetBottom)}
-    v.setPadding(left,top,right,bottom);insets
-   }
-  }
+  // 边到边：两栏透明 + 关掉对比蒙层，内容铺到屏幕边缘，再由 insets 给内容留白
+  ui.edgeToEdge(window)
+  ui.padBarInsets(root)
   val header=ui.row().apply {setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8))}
   header.addView(ui.iconButton(R.drawable.ic_back,"返回") {finish()});ui.gap(header,12)
   val heading=ui.column()

@@ -40,7 +40,7 @@ class MaintenanceHistoryActivity: Activity() {
  override fun onCreate(state: Bundle?) {
   super.onCreate(state);vin=intent.getStringExtra("vin").orEmpty();provider=intent.getStringExtra("provider").orEmpty()
   if(!Regex("[A-HJ-NPR-Z0-9]{17}").matches(vin) || provider !in setOf("chery")) {finish();return}
-  window.statusBarColor=ui.bg;window.navigationBarColor=ui.bg;render()
+   ui.edgeToEdge(window);render()
  }
  override fun onResume() {super.onResume();foreground=true;if(!preview && owner!=null && !current()) {pages.clear();records.clear();message="账号或服务已变化，请返回车库重新打开";render()} else if(!loading && records.isEmpty() && message.isBlank()) load(1)}
  override fun onPause() {rawDialog?.dismiss();foreground=false;generation++;loading=false;loadingMore=false;super.onPause()}
