@@ -118,3 +118,7 @@ git add . && git commit -m "说明" && git push
 ## 注意
 - 公开 fork 无法转私有（GitHub 限制）
 - GitHub token 已配置在 `~/.git-credentials`（oauth2 方式）
+
+## 当前状态（2026-12-18 验证）
+- 阶段 1-5 全部完成；`c19a4fc`（dev）CI 构建**成功**，发布产物 **v0.25**（app-release.apk）已自动生成
+- 交接文档 `docs/HANDOVER.md` 中的待确认项已闭环；后续可直接进入真机冒烟或可选优化
