@@ -183,6 +183,16 @@ class UiKit(val context: Context) {
         }
         dialog.show()
         dialog.window?.setLayout(-1,-2)
+        // 底部沉浸：弹层贴底时要避开系统导航条（小白条），否则最下方一行会被挡住。
+        if(android.os.Build.VERSION.SDK_INT>=30) dialog.window?.let {window->
+            window.setDecorFitsSystemWindows(false)
+            shell.setOnApplyWindowInsetsListener {v,insets->
+                val bars=insets.getInsets(android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.ime())
+                v.setPadding(dp(20),dp(16),dp(20),bars.bottom+dp(20))
+                insets
+            }
+            shell.requestApplyInsets()
+        }
         shell.post {
             val cap=(activity.resources.displayMetrics.heightPixels*.87).toInt()
             if(shell.height>cap) scroll.layoutParams=scroll.layoutParams.apply {height=cap-header.height-dp(82)}

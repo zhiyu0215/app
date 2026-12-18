@@ -52,11 +52,13 @@ internal class MessageCenterActivity : Activity() {
         service = VehicleProviders.service(this, provider)
         val shell = ui.column()
         shell.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(28))
-        setContentView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(if (ui.light) 0xFFF3F5F9.toInt() else 0xFF0B1120.toInt())
             addView(shell, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        })
+        }
+        setContentView(scroll)
+        ui.fitSystemBars(this, scroll)
         val head = ui.column()
         val body = ui.column()
         headBox = head

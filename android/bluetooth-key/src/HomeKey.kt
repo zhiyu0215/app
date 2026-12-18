@@ -71,9 +71,9 @@ internal class HomeKey(private val activity: Activity) {
     /** 在车辆名称右侧挂上蓝牙徽标。host 为车名所在的那一行。 */
     fun addTo(host: LinearLayout, ui: UiKit, enabled: Boolean) {
         this.ui = ui
-        val circle = ui.dp(30)
+        val circle = ui.dp(20)
         val frame = FrameLayout(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(ui.dp(38), ui.dp(38))
+            layoutParams = LinearLayout.LayoutParams(ui.dp(24), ui.dp(24))
             isClickable = true
             isFocusable = true
             isEnabled = enabled

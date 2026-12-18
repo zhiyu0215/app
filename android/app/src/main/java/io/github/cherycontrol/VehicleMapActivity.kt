@@ -21,14 +21,15 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * 「车辆」页 → 车辆定位子栏目。
+ * 车辆定位（车辆页 → 车辆定位 子栏目）。
  *
- * 版式与逻辑照抄解析包定位页：
- *  - 没有地图引擎、不加载地图瓦片（`fj`：只保留页面渐变）；车图区是自绘示意（`cv4.a`）。
- *  - 「位置」段：离线区县表最近匹配（`qs.e()` + `mm2.F`），失败显示「未取到完整地址」。
- *  - 详情行：车机上报 / 本次刷新 / 坐标 / 坐标系 / 数据来源（`c91.c`）。
- *  - 按钮：刷新定位（刷新中…）+ 导航去这里（`z92` case 5）。
- *  - 导航只发 `Intent(ACTION_VIEW, "geo:...")`，没有地图应用时 Toast「没有找到可用的地图应用」（`t91` case 16）。
+ * 版式与取值口径照解析包 `s3.java`（case 6）/ `c91.c` / `z92`（case 5）：
+ *  - 车图示意区：自绘，不加载任何地图瓦片，也不代表实时车况（`cv4.a`）
+ *  - 「位置」：内置离线区县表做最近匹配（`qs.e()` + `mm2.F`），取不到就说未知
+ *  - 详情行：车机上报 / 本次刷新 / 坐标 / 坐标系 / 数据来源
+ *  - 按钮：「刷新定位」+「导航去这里」（只发 geo: 意图，失败如实提示）
+ *
+ * 页面所有字段都**始终渲染**：拿不到值就显示「—」，不整段消失。
  */
 class VehicleMapActivity: Activity() {
  private val ui by lazy {UiKit(this)}
@@ -46,7 +47,7 @@ class VehicleMapActivity: Activity() {
  private val vin get()=intent.getStringExtra("vin").orEmpty()
  private val provider get()=intent.getStringExtra("provider").orEmpty()
  private val name get()=intent.getStringExtra("name").orEmpty().take(60).ifBlank {"我的爱车"}
- private val preview get()=applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0 && intent.getBooleanExtra("preview",false)
+ private val preview get()=(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0 && intent.getBooleanExtra("preview",false)
 
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
@@ -75,10 +76,10 @@ class VehicleMapActivity: Activity() {
   scroll=ScrollView(this).apply {isFillViewport=false;isVerticalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER}
   val content=ui.column().apply {setPadding(ui.dp(20),ui.dp(4),ui.dp(20),ui.dp(28))}
   sketch=LocationSketch(this)
-  content.addView(sketch,LinearLayout.LayoutParams(-1,ui.dp(220)))
+  content.addView(sketch,LinearLayout.LayoutParams(-1,ui.dp(200)))
   ui.space(content,8)
   ui.label(content,"示意：使用当前车辆的车图；不加载地图瓦片，也不代表实时车况。",11f,VStyle.faint(ui))
-  ui.space(content,18)
+  ui.space(content,16)
   info=ui.column();content.addView(info)
   ui.space(content,20)
   actions=ui.column();content.addView(actions)
@@ -93,7 +94,7 @@ class VehicleMapActivity: Activity() {
   readLocation()
  }
 
- /** 整页按当前状态重建：空态、位置段、详情行、按钮都随数据变化。 */
+ /** 整页按当前状态重建：示意区、位置段、详情行、按钮都随数据变化，但字段位置固定。 */
  private fun render() {
   sketch.point=location
   sketch.preview=preview
@@ -107,15 +108,14 @@ class VehicleMapActivity: Activity() {
     reading -> "正在获取车辆位置"
     else -> "还没有车辆位置"
    }
-   val color=if(failure!=null) ui.red else ui.white
-   ui.label(info,title,16f,color,true)
+   ui.label(info,title,16f,if(failure!=null) ui.red else ui.white,true)
    ui.space(info,6)
    ui.label(info,"点下方「刷新定位」让车机上报一次；休眠车辆可能需要多试几次。",12.5f,ui.secondary)
-  } else {
-   renderPlace(point)
-   ui.space(info,18)
-   renderDetails(point)
+   ui.space(info,16)
   }
+  renderPlace(point)
+  ui.space(info,16)
+  renderDetails(point)
   ui.space(actions,4)
   actions.addView(ui.action(if(reading) "刷新中…" else "刷新定位",true,!reading) {readLocation()},LinearLayout.LayoutParams(-1,-2))
   ui.space(actions,8)
@@ -124,14 +124,14 @@ class VehicleMapActivity: Activity() {
  }
 
  /** 「位置」段（解析包 c91.b）：地址来自离线区县表，取不到完整地址时如实说明。 */
- private fun renderPlace(point: VehicleLocation) {
+ private fun renderPlace(point: VehicleLocation?) {
   ui.label(info,"位置",12f,ui.secondary,true)
   ui.space(info,6)
-  val place=ChinaDistricts.nearest(this,point.latitude,point.longitude)
+  val place=point?.let {ChinaDistricts.nearest(this,it.latitude,it.longitude)}
   if(place==null) {
    ui.label(info,"未知",17f,ui.secondary,true)
    ui.space(info,4)
-   ui.label(info,"未取到完整地址",11.5f,ui.secondary)
+   ui.label(info,if(point==null) "还没有取到车辆位置" else "未取到完整地址",11.5f,ui.secondary)
   } else {
    ui.label(info,ChinaDistricts.display(place),17f,ui.white,true)
    ui.space(info,4)
@@ -139,25 +139,25 @@ class VehicleMapActivity: Activity() {
   }
  }
 
- /** 详情行（解析包 c91.c）：车机上报 / 本次刷新 / 坐标 / 坐标系 / 数据来源。 */
- private fun renderDetails(point: VehicleLocation) {
+ /** 详情行（解析包 c91.c）：车机上报 / 本次刷新 / 坐标 / 坐标系 / 数据来源，五行始终存在。 */
+ private fun renderDetails(point: VehicleLocation?) {
   val card=ui.panel(14,ui.card,16)
   val now=System.currentTimeMillis()
-  val reported=point.reportedAt.trim()
+  val reported=point?.reportedAt?.trim().orEmpty()
   val reportedValue=when {
    reported.isEmpty() -> "—"
    else -> epoch(reported)?.let {"${dayLabel(it)} · ${relative(it,now)}"} ?: reported
   }
   detailRow(card,"车机上报",reportedValue)
-  if(refreshedAt>0) detailRow(card,"本次刷新",relative(refreshedAt,now))
-  detailRow(card,"坐标",String.format(Locale.ROOT,"%.6f, %.6f",point.latitude,point.longitude))
-  detailRow(card,"坐标系",when(point.system) {
+  detailRow(card,"本次刷新",if(refreshedAt>0) relative(refreshedAt,now) else "—")
+  detailRow(card,"坐标",point?.let {String.format(Locale.ROOT,"%.6f, %.6f",it.latitude,it.longitude)} ?: "—")
+  detailRow(card,"坐标系",when(point?.system) {
    VehicleCoordinateSystem.GCJ02 -> "GCJ-02（高德）"
    VehicleCoordinateSystem.WGS84 -> "WGS-84（GPS）"
    VehicleCoordinateSystem.BD09 -> "BD-09（百度）"
-   VehicleCoordinateSystem.UNKNOWN -> "未注明"
+   else -> "未注明"
   })
-  detailRow(card,"数据来源",point.source.label,last=true)
+  detailRow(card,"数据来源",point?.source?.label ?: "—",last=true)
   info.addView(card)
   if(preview) {ui.space(info,8);ui.label(info,"演示数据 · 不代表真实车辆",11.5f,ui.orange)}
  }
@@ -178,6 +178,14 @@ class VehicleMapActivity: Activity() {
   reading=true;failure=null
   val generation=++request
   render()
+  // 看门狗：真机上网络无响应时不能永远停在「刷新中…」。
+  handler.postDelayed({
+   if(generation==request && reading) {
+    reading=false
+    if(location==null) failure="定位超时，请重试"
+    render()
+   }
+  },20000L)
   VehicleExecution.executor.execute {
    try {
     val point=if(preview) VehicleLocation(31.2155,121.5510,VehicleCoordinateSystem.GCJ02,"",VehicleLocationSource.UNKNOWN) else {
@@ -270,11 +278,11 @@ class VehicleMapActivity: Activity() {
  }
 
  override fun onResume() {super.onResume();if(!preview && account!=null && !sameAccount()) fail("账号已变化","请返回车库重新打开位置。")}
- override fun onPause() {super.onPause()}
  override fun onDestroy() {++request;handler.removeCallbacksAndMessages(null);super.onDestroy()}
 
  /**
-  * 自绘车图示意（解析包 cv4.a 等价物）：没有瓦片、没有地图引擎，只是网格底 + 车辆标记 + 坐标。
+  * 自绘车图示意（解析包 `cv4.a` 等价物）：没有瓦片、没有地图引擎，只有网格底 + 车辆标记 + 坐标。
+  * 无论有没有定位结果都会画出底色与文案，避免整块空白。
   */
  private inner class LocationSketch(context: android.content.Context): View(context) {
   var point: VehicleLocation?=null
@@ -282,36 +290,43 @@ class VehicleMapActivity: Activity() {
   private val fill=Paint(Paint.ANTI_ALIAS_FLAG)
   private val stroke=Paint(Paint.ANTI_ALIAS_FLAG).apply {style=Paint.Style.STROKE}
   private val label=Paint(Paint.ANTI_ALIAS_FLAG)
+  init {setBackgroundColor(VStyle.sunken(ui))}
   override fun onDraw(canvas: Canvas) {
    val w=width.toFloat();val h=height.toFloat()
    if(w<=0f || h<=0f) return
-   val radius=ui.dp(18).toFloat()
-   val bounds=RectF(0f,0f,w,h)
-   fill.style=Paint.Style.FILL;fill.color=VStyle.sunken(ui)
-   canvas.drawRoundRect(bounds,radius,radius,fill)
+   fill.style=Paint.Style.FILL;fill.alpha=255;fill.color=VStyle.sunken(ui)
+   canvas.drawRect(0f,0f,w,h,fill)
    stroke.strokeWidth=ui.dp(1).toFloat();stroke.color=VStyle.line(ui)
-   var x=ui.dp(32).toFloat()
-   while(x<w) {canvas.drawLine(x,0f,x,h,stroke);x+=ui.dp(32)}
-   var y=ui.dp(32).toFloat()
-   while(y<h) {canvas.drawLine(0f,y,w,y,stroke);y+=ui.dp(32)}
-   stroke.strokeWidth=ui.dp(1).toFloat();stroke.color=VStyle.line(ui)
+   var x=ui.dp(28).toFloat()
+   while(x<w) {canvas.drawLine(x,0f,x,h,stroke);x+=ui.dp(28)}
+   var y=ui.dp(28).toFloat()
+   while(y<h) {canvas.drawLine(0f,y,w,y,stroke);y+=ui.dp(28)}
+   val bounds=RectF(ui.dp(1).toFloat(),ui.dp(1).toFloat(),w-ui.dp(1),h-ui.dp(1))
+   val radius=ui.dp(16).toFloat()
+   stroke.strokeWidth=ui.dp(1).toFloat()
    canvas.drawRoundRect(bounds,radius,radius,stroke)
    label.textSize=ui.dp(11).toFloat()
-   label.color=VStyle.faint(ui)
-   if(point==null) {
+   label.color=VStyle.sub(ui)
+   val marker=point
+   if(marker==null) {
+    fill.alpha=255;fill.color=ui.mint
+    canvas.drawCircle(w/2f,h/2f-ui.dp(10),ui.dp(9).toFloat(),fill)
+    fill.color=VStyle.sunken(ui)
+    canvas.drawCircle(w/2f,h/2f-ui.dp(10),ui.dp(4).toFloat(),fill)
     label.textAlign=Paint.Align.CENTER
-    canvas.drawText("还没有车辆位置",w/2f,h/2f,label) ; return
+    label.color=VStyle.sub(ui)
+    canvas.drawText("还没有车辆位置",w/2f,h/2f+ui.dp(18),label)
+    return
    }
-   val cx=w/2f;val cy=h/2f-ui.dp(8)
-   fill.color=ui.mint;fill.alpha=40
-   canvas.drawCircle(cx,cy,ui.dp(46).toFloat(),fill)
-   fill.alpha=70
-   canvas.drawCircle(cx,cy,ui.dp(30).toFloat(),fill)
-   fill.alpha=255;fill.color=ui.mint
-   canvas.drawCircle(cx,cy,ui.dp(11).toFloat(),fill)
+   val cx=w/2f;val cy=h/2f-ui.dp(6)
+   fill.alpha=40;fill.color=ui.mint
+   canvas.drawCircle(cx,cy,ui.dp(44).toFloat(),fill)
+   fill.alpha=80
+   canvas.drawCircle(cx,cy,ui.dp(28).toFloat(),fill)
+   fill.alpha=255
+   canvas.drawCircle(cx,cy,ui.dp(10).toFloat(),fill)
    fill.color=ui.card
    canvas.drawCircle(cx,cy,ui.dp(4).toFloat(),fill)
-   val marker=point!!
    label.textAlign=Paint.Align.LEFT;label.color=VStyle.sub(ui)
    canvas.drawText(String.format(Locale.ROOT,"%.6f, %.6f",marker.latitude,marker.longitude),ui.dp(12).toFloat(),h-ui.dp(12),label)
    label.textAlign=Paint.Align.RIGHT
