@@ -123,5 +123,6 @@ git add . && git commit -m "说明" && git push
 - GitHub token 已配置在 `~/.git-credentials`（oauth2 方式）
 
 ## 当前状态（2026-12-18 验证）
-- 阶段 1-5 全部完成；`c19a4fc`（dev）CI 构建**成功**，发布产物 **v0.25**（app-release.apk）已自动生成
+- 阶段 1-5 全部完成；`c19a4fc`（dev）CI 构建**成功**，发布产物 **v0.25** 已生成
+- 追加：**车辆定位页按解析包重写**（`ea1132d`），CI 通过、发布 **v0.26**；已下载 APK 核实 `assets/china_districts.csv`（152KB）打进包内
 - 交接文档 `docs/HANDOVER.md` 中的待确认项已闭环；后续可直接进入真机冒烟或可选优化
