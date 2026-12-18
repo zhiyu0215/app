@@ -22,8 +22,13 @@ object VehicleModel {
     /** 未识别到车型时的兜底名称。 */
     const val FALLBACK = "我的爱车"
 
-    /** 官方语义下的完整车型名，顺序不可调换。 */
-    private val OFFICIAL = listOf("vehicleName", "carName", "modelName", "typeDesc")
+    /**
+     * 官方语义下的完整车型名，顺序不可调换。
+     * `standardName` 是奇瑞车列表（car-manage/list）下发的官方车型名——解析包 App
+     * 就是只用它来显示车名（其 DTO 里根本没有 vehicleName/carName/modelName），
+     * 缺少它会出现「M1E SQRF4J16C 730DHB 豪华型2」这类内部代号串被当成车名。
+     */
+    private val OFFICIAL = listOf("standardName", "vehicleName", "carName", "modelName", "typeDesc")
 
     /** 车系字段：只在官方字段全空时参与，或用于拼装车型。 */
     private val SERIES = listOf("seriesName", "series", "seriesTitle", "carSeriesName")
@@ -105,6 +110,8 @@ object VehicleModel {
     fun variant(car: JSONObject?): String {
         if (car == null) return ""
         val name = resolve(car) ?: return ""
+        // 官方 standardName 已经给出车名时，把 vehicleName 里的「配置」当作车型副标题；
+        // 注意 detail 与车名相同/被车名包含时返回空串，避免两行显示同一个值。
         val detail = listOf("modelName", "typeDesc", "vehicleName", "carName")
             .firstNotNullOfOrNull { key -> strict(car.optString(key).takeIf { it.isNotBlank() }) }
         return when {

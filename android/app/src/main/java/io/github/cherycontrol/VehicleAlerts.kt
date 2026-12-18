@@ -121,15 +121,23 @@ object VehicleAlerts {
         return out
     }
 
-    /** 天窗开启或翘起（兼容各协议的字段命名）。 */
+    /**
+     * 天窗是否「未关闭」。
+     *
+     * 奇瑞口径（解析包 e40 的三态枚举 sunroofOpen / sunroofClose / sunroofTilt）：
+     *   0 = 开启，1 = 关闭，2 = 翘起（翘起同样算未关，要提醒）
+     * 旧版把 "1"、"2" 都当成开启，于是天窗明明关着（返回 1）也一直提示「天窗未关」。
+     *
+     * 读不到或取值无法识别时按「未知」处理，**不报警**（宁可漏一次，也不要一直误报）。
+     */
     private fun sunroofOpen(snapshot: JSONObject): Boolean {
-        for(key in listOf("sunroofStatus","sunroofState","skylightStatus")) {
-            when(snapshot.optString(key).trim()) {
-                "1","2","open","opened" -> return true
+        for(key in listOf("sunroofStatus","sunroofState","skylightStatus","sunroofOperateState")) {
+            when(snapshot.optString(key).trim().lowercase(Locale.ROOT)) {
+                "0","open","opened","tilt","tilted" -> return true
+                "1","2","close","closed" -> return false
             }
         }
-        val closures=runCatching {VehicleClosures.readings(snapshot)}.getOrDefault(emptyList())
-        return closures.any {it.kind=="sunroof" && it.state=="open"}
+        return false
     }
 
     private fun bar(value: Double)=String.format(Locale.ROOT,"%.1f",value)

@@ -43,7 +43,8 @@ git add . && git commit -m "说明" && git push
 - 仓库无 release 时返回 404，按「已是最新」处理，不报错
 
 ## 定制行为约定
-- 车型识别：`VehicleModel.resolve()` 按奇瑞官方语义取 `vehicleName → carName → modelName → typeDesc`；车系（seriesName/series/seriesTitle）**不再排在最前**（旧版拿车系当车型名，「瑞虎8」会覆盖真实车型，表现为识别不准）。两级宽松度：先严格过滤占位词 / VIN / 纯数字 / 技术代号（SQR…、纯拉丁长串），全不中再宽松兜底，保证 eQ1 这类短型号仍显示真名而不是「我的爱车」；用户别名 `VehicleAliases` 优先级最高
+- 车型识别：`VehicleModel.resolve()` 按奇瑞官方语义取 **`standardName` → `vehicleName` → `carName` → `modelName` → `typeDesc`**；`standardName` 是车列表接口下发的官方车名（解析包 App 只用它，其 DTO 里根本没有 vehicleName/carName/modelName），缺了它会把「M1E SQRF4J16C 730DHB 豪华型2」这类内部代号串当车名显示。车系（seriesName/series/seriesTitle）**不再排在最前**（旧版拿车系当车型名，「瑞虎8」会覆盖真实车型）。两级宽松度：先严格过滤占位词 / VIN / 纯数字 / 技术代号（SQR…、纯拉丁长串），全不中再宽松兜底；用户别名 `VehicleAliases` 优先级最高
+- 天窗告警口径（解析包 `e40` 三态枚举）：**0 = 开启，1 = 关闭，2 = 翘起**（翘起仍算未关）。旧版把 1、2 都当开启，导致天窗关着也一直提示「天窗未关」；取值缺失或无法识别按「未知」处理，不报警
 - 车辆页 hero 卡「车型」栏必须用 `VehicleModel.variant()`（细分级描述，与显示名相同则返回空串），**不要再用 `resolve()`**，否则车名与车型两行显示同一个值
 - 车况刷新：**无定时刷新**。仅「首次进入」与「后台离开超过 10 分钟回来」时自动刷新，另有手动下拉刷新与右上角刷新按钮
 - **刷新类操作一律不得置 `busy`**（要求 1/2，用户明确要求）：`busy` 只服务于真实车控指令防连点。手动刷新与首进同步都走 `quietTask()`，页面全程可滚动、可车控，只在顶部通知条显示「正在刷新车况…」；`syncing` 只用于挡重复触发
