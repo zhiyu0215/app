@@ -34,6 +34,11 @@ cd /workspace/chery-link   # 已在 dev 分支
 git add . && git commit -m "说明" && git push
 ```
 
+### 构建验证节奏（用户约定）
+- **中间修复**（多个问题点逐个改）：推送后可轮询 CI 结果，确认编译通过再继续下一个
+- **最后一批改完**：推送后**不要等构建结果**，直接汇报；发布由 workflow 自动完成
+- CI 偶发失败先看日志区分：Maven Central `429` 是限流（重跑即可），`e: file:///…VehicleService.kt` 才是真编译错
+
 ## 应用内更新机制（定制后）
 - `AppUpdateProtocol` 直接读本仓库 GitHub Releases：`https://api.github.com/repos/zhiyu0215/chery-link/releases/latest`
 - 资产名必须是 `app-release.apk`；`browser_download_url` 需为 `github.com/zhiyu0215/chery-link/releases/download/...`
