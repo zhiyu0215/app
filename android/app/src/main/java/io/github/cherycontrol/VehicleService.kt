@@ -127,7 +127,7 @@ class VehicleService(private val store: CredentialStore, config: Config, transpo
         if(platform=="1" && key in VehicleData.dtspTrips) {
             require(parameters.length()==0) {"DTSP 行程只读查询不接受额外参数"}
             when(key) {"driveState"->client.tripRecordState(vin);"driveLast"->client.lastTrip(vin);else->client.lastTripDetail(vin)}
-        } else when(key) {"state"->{require(parameters.length()==0);client.state(vin)};"permissions"->{require(parameters.length()==0);client.permissions(vin)};else->{
+        } else when(key) {"maintenance"->{require(parameters.keys().none {it !in setOf("pageNo","pageSize")}) {"保养履历只接受 pageNo / pageSize"};client.maintenanceHistory(parameters.optInt("pageNo",1),parameters.optInt("pageSize",10))};"state"->{require(parameters.length()==0);client.state(vin)};"permissions"->{require(parameters.length()==0);client.permissions(vin)};else->{
             val path=VehicleData.paths[key] ?: error("不支持的数据类型")
             client.query(path,parameters,vin)
         }}

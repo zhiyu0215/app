@@ -233,6 +233,23 @@ class CheryClient(config: Config,private val transport: HTTPTransport=NativeHTTP
         try { java.time.LocalDate.parse(day) } catch(_: java.time.DateTimeException) { throw IllegalArgumentException("day must be a valid yyyy-MM-dd date") }
         return tripRecord("oneDay",vin,day)
     }
+    /**
+     * 保养履历（4S 工单分页），取自解析包 protocol.maintenance 包：
+     * `GET /2c/chery/car-service/reservation/read/paging-settlement-record?access_token=&pageNo=&pageSize=`
+     * 响应体 `MaintenanceHistoryResponse{status,error,message,data}`，其中 `data` 为
+     * `MaintenanceHistoryPage{total,data:[MaintenanceRecord…],empty}`。
+     * `MaintenanceRecord` 字段（照解析包，勿自造）：id / settlementId / reservationId /
+     * contactName / contactPhone / vehicleName / vehicleCode / vin / license / reservationType /
+     * erp / facilitator / upkeep / area / province / city / amount / receivedAmount /
+     * arrivalTime / settlementTime / syncTime / maintenanceMileage / nextMaintenanceTime /
+     * nextMaintenanceMileage / repairContractCode。
+     * 该接口走 bff（mobile-consumer-sapp）且要求**奇瑞账号票**；其它登录通道会抛 authentication。
+     */
+    @Synchronized fun maintenanceHistory(pageNo: Int=1,pageSize: Int=10): JSONObject {
+        require(pageNo>=1) { "pageNo must be >= 1" }
+        require(pageSize in 1..50) { "pageSize must be in 1..50" }
+        return app("2c/chery/car-service/reservation/read/paging-settlement-record",method="GET",query=mapOf("pageNo" to pageNo.toString(),"pageSize" to pageSize.toString()),retry=true) as? JSONObject ?: throw CheryException("protocol")
+    }
     @Synchronized fun state(vin: String?=null): JSONObject {
         val car=vehicle(vin); if(car.optString("platform")=="2")return STSP.state(stsp("/app-vehicle/v2/appVehicle/queryVehStatusEV",car.getString("vin")),car.getString("vin")); val v=(if(car.optString("platform")=="1") dtsp("/cheryAppData/vehicleRealtimeData/getVehicleConditionData",JSONObject().put("vin",car.getString("vin"))) else native("/asd/v1/rt/data",JSONObject().put("vin",car.getString("vin")))) as? JSONObject ?: throw CheryException("protocol")
         if(v.optString("vin")!=car.getString("vin")) throw CheryException("protocol"); return v

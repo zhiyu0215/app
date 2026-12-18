@@ -21,6 +21,7 @@
         <receiver android:name=".WidgetRefreshRestoreReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
         <activity android:name=".EngineeringPasswordActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".TripActivity" android:exported="false"/>
+        <activity android:name=".MaintenanceHistoryActivity" android:exported="false"/>
         <activity android:name=".VehicleStickerActivity" android:exported="false"/>
         <activity android:name=".ThemeSettingsActivity" android:exported="false"/>
         <activity android:name=".ControlGuideActivity" android:exported="false"/>
