@@ -2393,7 +2393,43 @@ class MainActivity: Activity() {
     }
     private fun profileContent(body: LinearLayout,dialog: Dialog?) {
             if(provider=="qq") {body.addView(ui.listRow("QQ车辆 VIN 绑定","暂不能自动获取车辆，请输入本人已授权车辆的17位VIN",R.drawable.ic_car,!busy && loggedIn) {dialog?.dismiss();bindQQVehicle()});ui.space(body,16)}
-            ui.label(body,"我的",25f,ui.white,true);ui.space(body,20)
+            ui.label(body,"我的",28f,ui.white,true);ui.space(body,3)
+            ui.label(body,"个人版 · 仅本人使用 · 数据只保存在本机",12f,ui.secondary);ui.space(body,16)
+            // ── 用户资料卡（头像 / 账号 / 已登录胶囊 + 三列真实本机数据）
+            // 解析包里的「积分 / 粉丝 / 认证车主」来自它自家后端，按约定不移植；
+            // 三列换成我方真实可得的指标，绝不显示假数字。
+            val me=ui.panel(16)
+            val meRow=ui.row().apply {gravity=Gravity.CENTER_VERTICAL}
+            val avatarBox=FrameLayout(this).apply {
+                background=ui.shape(ui.tileSurface,999,ui.border)
+                addView(ui.icon(R.drawable.ic_person,26,ui.white),FrameLayout.LayoutParams(ui.dp(26),ui.dp(26),Gravity.CENTER))
+            }
+            meRow.addView(avatarBox,LinearLayout.LayoutParams(ui.dp(56),ui.dp(56)))
+            ui.gap(meRow,12)
+            val meTexts=ui.column()
+            ui.label(meTexts,if(preview) "本地演示" else VehicleProviders.title(provider)+"账号",17f,ui.white,true)
+            ui.space(meTexts,3)
+            ui.label(meTexts,"已同步 ${cars.size} 台车 · ${recentOps.size} 条操作记录",12f,ui.secondary)
+            ui.weighted(meRow,meTexts)
+            meRow.addView(ui.text(if(loggedIn) "已登录" else "未登录",11f,if(loggedIn) ui.ready else ui.secondary,true).apply {
+                setPadding(ui.dp(9),ui.dp(4),ui.dp(9),ui.dp(4))
+                background=ui.shape(if(loggedIn) Color.argb(36,Color.red(ui.ready),Color.green(ui.ready),Color.blue(ui.ready)) else ui.tileSurface,99)
+            })
+            me.addView(meRow);ui.space(me,12)
+            ui.line(me,0)
+            val alertSettingsNow=VehicleAlerts.settings(this)
+            val alertOnCount=listOf(alertSettingsNow.tyre,alertSettingsNow.closure,alertSettingsNow.sunroof,alertSettingsNow.lock,alertSettingsNow.engine,alertSettingsNow.maintenance).count {it}
+            val meStats=ui.row()
+            listOf("在册车辆" to "${cars.size} 台","会话操作" to "${recentOps.size} 次","车况提醒" to "$alertOnCount 项").forEachIndexed {idx,(k,v)->
+                if(idx>0) meStats.addView(View(this).apply {setBackgroundColor(ui.border)},LinearLayout.LayoutParams(ui.dp(1),ui.dp(28)))
+                val col=ui.column().apply {gravity=Gravity.CENTER_HORIZONTAL;setPadding(0,ui.dp(10),0,0)}
+                ui.label(col,v,16f,ui.white,true)
+                ui.space(col,2)
+                ui.label(col,k,11f,ui.secondary)
+                ui.weighted(meStats,col)
+            }
+            me.addView(meStats)
+            body.addView(me);ui.space(body,18)
             val appearance=ui.panel(16)
             ui.label(appearance,"外观主题",15f,ui.white,true);ui.space(appearance,12)
             val themes=ui.row().apply {background=ui.shape(ui.tileSurface,12,ui.border);setPadding(ui.dp(4),ui.dp(4),ui.dp(4),ui.dp(4))}
@@ -2478,6 +2514,8 @@ class MainActivity: Activity() {
             ui.space(body,6);ui.label(body,"开启后，每次发送前确认；关闭后可一键发送车控。",12f,ui.secondary);ui.space(body,22)
             ui.label(body,"车辆工具",12f,ui.secondary,true);ui.space(body,8)
             val tools=ui.panel(0,ui.card,18)
+            tools.addView(ui.listRow("行程记录","最近行程与轨迹 · 官方接口读取",R.drawable.ic_location,!busy && selected!=null && selected!!.optString("platform") in setOf("0","1")) {dialog?.dismiss();selected?.let {startActivity(Intent(this,TripActivity::class.java).putExtra("vin",it.getString("vin")).putExtra("provider",provider).putExtra("preview",preview))}});ui.line(tools,52)
+            tools.addView(ui.listRow("车辆照片",if(VehiclePhotoStore.file(this,selected?.optString("vin").orEmpty()).exists()) "已自定义 · 点按更换" else "官方图 · 点按选择",R.drawable.ic_car,!busy && selected!=null) {dialog?.dismiss();pickVehiclePhoto(selected?.optString("vin").orEmpty())});ui.line(tools,52)
             tools.addView(ui.listRow("计算器","工程模式密码计算器",R.drawable.ic_calculator) {dialog?.dismiss();startActivity(Intent(this,EngineeringPasswordActivity::class.java).putExtra("vin",selected?.optString("vin").orEmpty()))});ui.line(tools,52)
             tools.addView(ui.listRow("首页顶部自定义","上下位置 · 车况栏位标题与绑定字段",R.drawable.ic_grid) {dialog?.dismiss();openHomeTopLayoutEditor()});body.addView(tools);ui.space(body,22)
             ui.label(body,"外观",12f,ui.secondary,true);ui.space(body,8)
