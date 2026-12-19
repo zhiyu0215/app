@@ -1,0 +1,119 @@
+name: Android Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Gradle variant to assemble"
+        required: true
+        default: "release"
+        type: choice
+        options: [release, debug]
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-release.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore release keystore and signing properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.p12"
+            echo "Keystore: from repository secret ANDROID_KEYSTORE_BASE64"
+          else
+            cp keystore/chery-control-release.p12 "$RUNNER_TEMP/signing/release.p12"
+            echo "Keystore: from committed file android/keystore/chery-control-release.p12"
+          fi
+          ALIAS="${KEY_ALIAS:-chery-control}"
+          if [ -n "${KEYSTORE_PASSWORD:-}" ]; then
+            STORE_PW="$KEYSTORE_PASSWORD"
+          else
+            STORE_PW="$(sed -n 's/^storePassword=//p' keystore/signing.properties)"
+          fi
+          if [ -n "${KEY_PASSWORD:-}" ]; then
+            KEY_PW="$KEY_PASSWORD"
+          else
+            KEY_PW="$(sed -n 's/^keyPassword=//p' keystore/signing.properties)"
+          fi
+          cat > "$RUNNER_TEMP/signing/signing.properties" <<EOF
+          storeFile=$RUNNER_TEMP/signing/release.p12
+          storePassword=$STORE_PW
+          keyAlias=$ALIAS
+          keyPassword=$KEY_PW
+          storeType=PKCS12
+          EOF
+          chmod 600 "$RUNNER_TEMP/signing/signing.properties"
+          echo "CHERY_SIGNING_PROPERTIES=$RUNNER_TEMP/signing/signing.properties" >> "$GITHUB_ENV"
+
+      - name: Assemble ${{ inputs.variant || 'release' }} APK
+        env:
+          CHERY_AMAP_WEB_KEY: ${{ secrets.CHERY_AMAP_WEB_KEY || 'CheryCI0000000000Placeholder0000' }}
+          CHERY_AMAP_WEB_SERVICE_HOST: ${{ secrets.CHERY_AMAP_WEB_SERVICE_HOST || 'https://amap.example.com/_AMapService' }}
+        run: ./gradlew ":app:assemble$(echo '${{ inputs.variant || 'release' }}' | awk '{print toupper(substr($0,1,1)) substr($0,2)}')" --no-daemon --stacktrace
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          VARIANT="$(echo '${{ inputs.variant || 'release' }}' | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+          APK_DIR="app/build/outputs/apk/$(echo "$VARIANT" | tr '[:upper:]' '[:lower:]')"
+          APK=$(ls "$APK_DIR"/*.apk | head -n1)
+          echo "APK: $APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee apk-signature.txt
+          "$BT/aapt2" dump badging "$APK" 2>/dev/null | head -n 5 || true
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/"
+          cp apk-signature.txt "$GITHUB_WORKSPACE/dist/" || true
+          echo "APK_NAME=$(basename "$APK")" >> "$GITHUB_ENV"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ inputs.variant || 'release' }}-apk
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**
+          generate_release_notes: true
